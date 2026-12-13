@@ -1,0 +1,35 @@
+plugins {
+    id 'java'
+}
+
+group = 'br.unicamp.abwm'
+version = '0.1.0-SNAPSHOT'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+repositories {
+    // O CST e consumido a partir do repositorio Maven local, gerado por
+    // `./gradlew publishToMavenLocal` no clone do CST (ver F0_AMBIENTE.md).
+    mavenLocal()
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+}
+
+dependencies {
+    // build.gradle do CST declara version = '1.6.1' mesmo no commit da tag 1.6.2.
+    implementation 'com.github.CST-Group:cst:1.6.1'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}
