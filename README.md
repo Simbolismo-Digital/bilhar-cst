@@ -10,6 +10,7 @@ Implementação em Java, sobre o CST (Cognitive Systems Toolkit), do exemplo do 
 | `docs/squad-abwm.md` | Papéis, regras e gates da squad. |
 | `docs/artigo-pursuing-human-level-machine-understanding.pdf` | O artigo. Seções 5.2, 5.3, 6 e 6.3 (Figuras 26 a 32). |
 | `F0_AMBIENTE.md` | Registro da F0: commit do CST, versões, resultado do build. |
+| `NOTAS_API.md` | F1: a API do CST que será usada (Idea, Category, Habit, EntityCategory, HabitExecutionerCodelet, codelets e memórias), com arquivo e linha. |
 | `DECISOES.md` | Decisões que o artigo e o plano não cobrem. |
 | `BUGS_CST.md` | Bugs encontrados no núcleo do CST (não corrigidos, por regra). |
 
@@ -30,8 +31,8 @@ Detalhes de versões e de como publicar o CST no Maven local em `F0_AMBIENTE.md`
 
 ## Fases
 
-- [x] F0: ambiente (aguarda Gate 0)
-- [ ] F1: reconhecimento da API, sem código
+- [x] F0: ambiente (aprovada no Gate 0)
+- [x] F1: reconhecimento da API, sem código (aguarda Gate 0)
 - [ ] F2: mundo do bilhar
 - [ ] F3: sensor → Characteristics
 - [ ] F4: Characteristics → Entities
