@@ -9,6 +9,7 @@ Implementação em Java, sobre o CST (Cognitive Systems Toolkit), do exemplo do 
 | `docs/plano-cst-percepcao.md` | Plano de ação, fases F0 a F8 e critério de pronto de cada uma. Fonte da verdade. |
 | `docs/squad-abwm.md` | Papéis, regras e gates da squad. |
 | `docs/artigo-pursuing-human-level-machine-understanding.pdf` | O artigo. Seções 5.2, 5.3, 6 e 6.3 (Figuras 26 a 32). |
+| `docs/reports/` | Relatório de entrega de cada fase para o Gate 0 (`F0-relatorio.md`, `F1-relatorio.md`, ...). |
 | `F0_AMBIENTE.md` | Registro da F0: commit do CST, versões, resultado do build. |
 | `NOTAS_API.md` | F1: a API do CST que será usada (Idea, Category, Habit, EntityCategory, HabitExecutionerCodelet, codelets e memórias), com arquivo e linha. |
 | `DECISOES.md` | Decisões que o artigo e o plano não cobrem. |
