@@ -24,6 +24,9 @@
 #   ./run causal [--no-window]
 #                uma rodada com sensor, percepcao, Episode e Causal Episodes
 #                (F7): a cadeia de Causal Episodes refeita a cada frame
+#   ./run abwm [--seed N]
+#                F8: previsao x realidade; episodio 1 e a jogada padrao,
+#                cada "novo episodio" sorteia uma jogada, preve e compara
 #   ./run test   testes do bilhar-cst
 #   ./run setup  so prepara o ambiente
 set -euo pipefail
@@ -47,7 +50,7 @@ log() { printf '[run] %s\n' "$*" >&2; }
 die() { log "erro: $*"; exit 1; }
 
 usage() {
-  sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -176,6 +179,17 @@ case "$cmd" in
       exec ./gradlew "${GRADLE_FLAGS[@]}" affordances --args="$*"
     fi
     exec ./gradlew "${GRADLE_FLAGS[@]}" affordances
+    ;;
+  abwm)
+    setup_sim
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    export BILHAR_SIM="uv run -q bilhar-sim" BILHAR_SIM_DIR="$ROOT/sim"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" abwm --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" abwm
     ;;
   causal)
     setup_java

@@ -244,6 +244,20 @@ class CausalTest {
         System.out.println(root.toStringFull(true));
         List<Idea> ces = CausalEpisodes.episodes(root);
         assertEquals(7, ces.size());
+        // na Idea, os Causal Episodes estao na ordem cronologica, sem depender de reordenar (bug C do CST)
+        List<String> inOrder = new ArrayList<>();
+        for (Idea c : root.getL()) {
+            if (CausalEpisodes.CATEGORY.equals(c.getCategory())) {
+                inOrder.add(c.getName());
+            }
+        }
+        assertEquals(List.of("causalEpisode[1]", "causalEpisode[2]", "causalEpisode[3]", "causalEpisode[4]",
+            "causalEpisode[5]", "causalEpisode[6]", "causalEpisode[7]"), inOrder, "ordem dos filhos da cadeia");
+        // e as partes de cada um na ordem da Figura 30: agente, paciente, affordance, Triggering, Terminal
+        List<String> parts = new ArrayList<>();
+        ces.get(1).getL().forEach(c -> parts.add(c.getName()));
+        assertEquals(List.of(CausalEpisodes.AGENT, CausalEpisodes.PATIENT, Collide.NAME, CausalEpisodes.TRIGGERING,
+            CausalEpisodes.TERMINAL), parts);
         assertEquals(7, (Integer) root.get(CausalEpisodes.COUNT).getValue());
         for (Idea ce : ces) {
             assertEquals(4, ce.getType(), "Causal Episode e um Episode");

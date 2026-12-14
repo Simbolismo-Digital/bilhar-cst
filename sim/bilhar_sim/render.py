@@ -1,7 +1,7 @@
 """Renderizacao offscreen dos frames, com o taco animado antes da tacada.
 
 O FrameStepper do pooltool nao anima o taco (comeca no impacto). Aqui o
-taco fica recuado ``stroke_length`` durante ``stroke_rest_seconds`` e depois
+taco fica recuado ``stroke_length`` durante ``stroke_rest_effective`` e depois
 acelera do repouso ate a bola, chegando nela com ``speed``, a velocidade que
 a fisica aplica na bola. Os frames comecam nesse recuo: t < 0 e o taco
 parado ou em movimento, t = 0 o impacto. Alem da imagem, cada frame traz a projecao em pixels do centro das
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 from panda3d.core import Point2, Point3
 
-from pooltool.ani.animate import FrameStepper, _resize_offscreen_window
+from pooltool.ani.animate import FBF_FBP, FrameStepper, ShowBaseConfig, _resize_offscreen_window
 from pooltool.ani.camera import CameraState, cam, camera_states
 from pooltool.ani.globals import Global
 from pooltool.ani.hud import hud
@@ -56,7 +56,12 @@ class _StrokeFrameStepper(FrameStepper):
             self.close_scene()
         multisystem.reset()
         multisystem.append(system)
-        _resize_offscreen_window(size)
+        # O buffer offscreen ja nasce do tamanho pedido (_get_stepper). Redimensionar
+        # so quando muda: com o pipe GLX de uma placa de video o buffer nao e
+        # redimensionavel e o setSize do pooltool aborta (no software, passava).
+        win = Global.base.win
+        if (win.getXSize(), win.getYSize()) != tuple(int(d) for d in size):
+            _resize_offscreen_window(size)
         self.create_scene()
         if cam.fixation_object is not None:
             cam.fixation_object.removeNode()
@@ -105,11 +110,13 @@ def _project(node, width: int, height: int, local=Point3(0, 0, 0)) -> tuple[floa
 _stepper: _StrokeFrameStepper | None = None
 
 
-def _get_stepper() -> _StrokeFrameStepper:
-    # O Panda3D admite um unico ShowBase por processo.
+def _get_stepper(size: tuple[int, int]) -> _StrokeFrameStepper:
+    # O Panda3D admite um unico ShowBase por processo. O buffer offscreen e criado
+    # ja do tamanho dos frames, para nao precisar redimensionar (ver _iterator).
     global _stepper
     if _stepper is None:
-        _stepper = _StrokeFrameStepper()
+        config = ShowBaseConfig(window_type="offscreen", window_size=size, fb_prop=FBF_FBP, monitor=False)
+        _stepper = _StrokeFrameStepper(config)
         Global.base.setFrameRateMeter(False)
     return _stepper
 
@@ -125,12 +132,12 @@ def render_frames(system: System, sc: Scenario, rc: RenderConfig):
     moving = sc.stroke_accel_seconds
     positions = []
     for tt in times:
-        if tt <= sc.stroke_rest_seconds:
+        if tt <= sc.stroke_rest_effective:
             positions.append(float(sc.stroke_length))
         else:
-            positions.append(float(sc.stroke_length * (1.0 - ((tt - sc.stroke_rest_seconds) / moving) ** 2)))
+            positions.append(float(sc.stroke_length * (1.0 - ((tt - sc.stroke_rest_effective) / moving) ** 2)))
     stroke = StrokeRecording(positions=positions, times=[float(tt) for tt in times])
-    stepper = _get_stepper()
+    stepper = _get_stepper((rc.width, rc.height))
     iterator, frames = stepper.iterator(system, (rc.width, rc.height), rc.fps, stroke)
     texture = get_graphics_texture()
     hud.destroy()

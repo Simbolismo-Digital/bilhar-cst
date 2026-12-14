@@ -21,15 +21,16 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 
 | Pasta | Conteúdo |
 |---|---|
-| `sim/` | O mundo (Python, pooltool): `bilhar_sim.scenario` monta e simula a tacada, `render` filma com o taco animado, `truth` extrai a verdade de campo, `record` grava frames + JSON, `cli` expõe `bilhar-sim view` e `bilhar-sim record`. |
+| `sim/` | O mundo (Python, pooltool): `bilhar_sim.scenario` monta e simula a tacada, `render` filma com o taco animado, `truth` extrai a verdade de campo, `record` grava frames + JSON, `cli` expõe `bilhar-sim view`, `bilhar-sim record` e `bilhar-sim random` (jogada sorteada pela semente, F8). |
 | `bilhar-cst/` | Projeto Gradle separado do CST. Depende de `com.github.CST-Group:cst` via `mavenLocal()`. |
 | `bilhar-cst/.../bilhar/world/` | F2, lado Java: `Recording` (em `src/main`) entrega cada frame como `int[][]` RGB com o instante; `GroundTruth` (em `src/test`) lê a verdade de campo, fora do alcance do código de produção. |
-| `bilhar-cst/src/test/resources/recordings/padrao/` | A gravação padrão: 125 frames JPEG 960 x 600 a 30 fps, `meta.json` e `truth.json`. |
+| `bilhar-cst/src/test/resources/recordings/` | A gravação padrão: 125 frames JPEG 960 x 600 a 30 fps, `meta.json` e `truth.json`. Ao lado, `forte` e `posicao`, os dois casos da F8. |
 | `bilhar-cst/.../bilhar/sensor/` | F3: `CameraSensorCodelet`, codelet do CST que publica cada frame da gravação na memória `CAMERA` como uma `Idea` (imagem como valor, `index` e `t` como filhos), na cadência da câmera. |
-| `bilhar-cst/.../bilhar/` (raiz) | Depuradores: `DebugRun` (base: rodada na Mind, janela, tabela, resumo), `SensorDebug` (`./run sensor`), `PerceiveDebug` (`./run perceive`), `EpisodeDebug` (`./run episode`), `AffordancesDebug` (`./run affordances`), `CausalDebug` (`./run causal`) e `IdeaView`, a árvore Swing que mostra uma `Idea` com os campos do nó selecionado. |
+| `bilhar-cst/.../bilhar/` (raiz) | Depuradores: `DebugRun` (base: rodada na Mind, janela, tabela, resumo), `SensorDebug` (`./run sensor`), `PerceiveDebug` (`./run perceive`), `EpisodeDebug` (`./run episode`), `AffordancesDebug` (`./run affordances`), `CausalDebug` (`./run causal`), `AbwmDebug` (`./run abwm`, F8) e `IdeaView`, a árvore Swing que mostra uma `Idea` com os campos do nó selecionado. |
 | `bilhar-cst/.../bilhar/episode/` | F5: `EpisodeHabit` (Habit executado por `HabitExecutionerCodelet`) e `Episode` (Situations `situation[i]` com as Entities clonadas e a velocidade de cada uma) publicando o Observational Episode na memória `EPISODE`. |
 | `bilhar-cst/.../bilhar/affordance/` | F6: `Move` e `Collide` (Habits das Entities que os sofrem), `Model` (parâmetros dos Habits estimados do próprio Observational Episode, com a procedência de cada um, inteiros ou só com o que já foi visto), `Affordances` (pendura numa Entity, como Ideas de categoria Action, os Habits que lhe cabem) e `AffordanceHabit` (Habit executado por `HabitExecutionerCodelet` que publica na memória `AFFORDANCES`, a cada Situation, as affordances que agiram nela). |
 | `bilhar-cst/.../bilhar/causal/` | F7: `CausalEpisodes` (recorta o Observational Episode numa cadeia de Causal Episodes, cada um com agente, paciente, affordance, Triggering Situation, que é a Intervention, e Terminal Situation) e `CausalHabit` (Habit executado por `HabitExecutionerCodelet` que refaz a cadeia a cada Situation e a publica na memória `CAUSAL`). |
+| `bilhar-cst/.../bilhar/abwm/` | F8: `Simulation` (roda os Habits para a frente), `Intervention` (quando e com que força o taco é empurrado), `Prediction` (da Situation inicial à cadeia prevista), `Comparison` (previsão contra a realidade percebida) e `Shot` (uma jogada gravada e a intervenção do seu `meta.json`). |
 | `bilhar-cst/.../bilhar/perception/` | F4: `PerceptionHabit` (Habit executado por `HabitExecutionerCodelet`) e `Perception` (classes de cor, componentes conectados, Entities com posição, cor, tamanho e identidade estável) publicando a Idea `entities` na memória `ENTITIES`. |
 
 ## Como rodar
@@ -43,6 +44,7 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 ./run episode             # uma rodada com sensor, percepcao e Episode (F5): Situation de cada frame com as velocidades
 ./run affordances         # uma rodada com sensor, percepcao, Episode e affordances (F6): Move e Collide que agiram em cada frame, ao vivo
 ./run causal              # uma rodada com sensor, percepcao, Episode e Causal Episodes (F7): a cadeia refeita a cada frame, ao vivo
+./run abwm                # previsao x realidade (F8): jogada padrao e, a cada clique, uma jogada sorteada prevista e comparada
 ./run test                # testes do bilhar-cst sobre a gravação
 ./run setup               # so prepara o ambiente
 ```
@@ -62,5 +64,5 @@ No container do agente, `source /workspace/tools/env.sh` substitui o `setup` par
 - [x] F4: Characteristics → Entities (aprovada no Gate 0)
 - [x] F5: Observational Episode (aprovada no Gate 0)
 - [x] F6: affordances Move e Collide como Habits (aprovada no Gate 0)
-- [x] F7: do observado ao causal (aguarda Gate 0)
-- [ ] F8: simular e prever
+- [x] F7: do observado ao causal (aprovada no Gate 0)
+- [x] F8: simular e prever (aguarda Gate 0)

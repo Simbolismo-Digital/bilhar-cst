@@ -8,6 +8,9 @@ import numpy as np
 import pooltool as pt
 from pooltool.objects.table.collection import TableName, prebuilt_specs
 
+MAX_STROKE_SECONDS = 1.0
+"""O pooltool corta a animacao do taco neste tanto antes do impacto (pooltool.objects.cue.render)."""
+
 BALL_A = "red"
 BALL_B = "white"
 CUE_STICK = "cue_stick"
@@ -54,13 +57,21 @@ class Scenario:
         return 2.0 * self.stroke_length / self.speed
 
     @property
+    def stroke_rest_effective(self) -> float:
+        """Repouso que de fato aparece: o pooltool anima no maximo
+        MAX_STROKE_SECONDS (1 s) de taco antes do impacto, entao numa tacada
+        fraca, de aceleracao longa, o repouso encolhe para caber."""
+        return max(0.0, min(self.stroke_rest_seconds, MAX_STROKE_SECONDS - self.stroke_accel_seconds))
+
+    @property
     def stroke_seconds(self) -> float:
         """Tempo de taco visivel antes do impacto: repouso mais aceleracao."""
-        return self.stroke_rest_seconds + self.stroke_accel_seconds
+        return self.stroke_rest_effective + self.stroke_accel_seconds
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["stroke_seconds"] = self.stroke_seconds
+        d["stroke_rest_effective"] = self.stroke_rest_effective
         return d
 
 
@@ -89,3 +100,63 @@ def simulate(sc: Scenario) -> pt.System:
     engine = pt.evolution.SimulationEngine(is_3d=False)
     pt.simulate(system, engine=engine, inplace=True)
     return system
+
+
+# Faixas da jogada aleatoria (F8). A tacada continua "stun" (backspin padrao):
+# o que varia e onde A esta, onde B esta em relacao a A e a forca da tacada.
+RANDOM_SPEED = (0.7, 1.9)
+"""Velocidade do taco no impacto, m/s."""
+RANDOM_DISTANCE = (0.25, 0.70)
+"""Distancia A-B, m."""
+RANDOM_MARGIN = 0.12
+"""Distancia minima das bolas as tabelas, m: longe da borda a percepcao separa bola e tabela."""
+STICK_VISIBLE = 0.15
+"""Trecho do taco recuado que precisa estar sobre o pano, m: a percepcao so ve o taco no pano."""
+RANDOM_MAX_SECONDS = 6.0
+"""Duracao maxima da jogada depois do impacto, s."""
+
+
+def _inside(x: float, y: float, w: float, l: float, margin: float) -> bool:
+    return margin <= x <= w - margin and margin <= y <= l - margin
+
+
+def check(sc: Scenario) -> str | None:
+    """Motivo pelo qual a jogada nao serve, ou None se serve: geometria e simulacao."""
+    table = pt.Table.from_table_specs(prebuilt_specs(TableName(sc.table)))
+    w, l = float(table.w), float(table.l)
+    angle = np.deg2rad(sc.angle_deg)
+    xb, yb = sc.x0 + sc.distance * np.sin(angle), sc.y0 + sc.distance * np.cos(angle)
+    if not _inside(sc.x0, sc.y0, w, l, RANDOM_MARGIN) or not _inside(xb, yb, w, l, RANDOM_MARGIN):
+        return "bola perto demais da tabela"
+    # o taco fica atras de A, na direcao oposta a B; a ponta recuada e um trecho dele precisam estar no pano
+    r = 0.028575
+    back = r + sc.stroke_length + STICK_VISIBLE
+    xs, ys = sc.x0 - back * np.sin(angle), sc.y0 - back * np.cos(angle)
+    if not _inside(xs, ys, w, l, 0.0):
+        return "taco recuado fora do pano"
+    system = simulate(sc)
+    types = [str(e.event_type) for e in system.events]
+    if not any("ball_ball" in t for t in types):
+        return "A nao bate em B"
+    end = max(e.time for e in system.events)
+    if end > RANDOM_MAX_SECONDS:
+        return f"jogada longa demais ({end:.1f} s)"
+    return None
+
+
+def random_scenario(seed: int) -> Scenario:
+    """Sorteia uma jogada que serve (check), deterministica pela semente."""
+    rng = np.random.default_rng(seed)
+    table = pt.Table.from_table_specs(prebuilt_specs(TableName(Scenario().table)))
+    w, l = float(table.w), float(table.l)
+    for _ in range(1000):
+        sc = Scenario(
+            x0=float(rng.uniform(RANDOM_MARGIN, w - RANDOM_MARGIN)),
+            y0=float(rng.uniform(RANDOM_MARGIN, l - RANDOM_MARGIN)),
+            distance=float(rng.uniform(*RANDOM_DISTANCE)),
+            angle_deg=float(rng.uniform(0.0, 360.0)),
+            speed=float(rng.uniform(*RANDOM_SPEED)),
+        )
+        if check(sc) is None:
+            return sc
+    raise RuntimeError(f"nenhuma jogada valida em 1000 sorteios (semente {seed})")

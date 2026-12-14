@@ -38,8 +38,14 @@ public record Model(
         double ballGain, double stickGain, double stickAcceleration,
         double restitutionNormal, double restitutionTangent, double cushionInset) {
 
-    /** Velocidade (px/s) abaixo da qual a Entity conta como parada. */
+    /** Velocidade (px/s) que uma Entity precisa passar para contar como andando. */
     public static final double STILL = 20.0;
+    /**
+     * Velocidade (px/s) a partir da qual uma Entity que ja andava conta como
+     * parada: acima do ruido de uma Entity parada (ate 1,2 px/s na gravacao
+     * padrao), abaixo do arrasto final de uma bola.
+     */
+    public static final double REST = 2.0;
     /** Queda de velocidade (px/s por segundo) acima da qual uma fase conta como deslizamento. */
     static final double SLIDE_THRESHOLD = 250.0;
     /** Mudanca de direcao (graus) entre dois passos que encerra um trecho de movimento (tabela). */
@@ -161,8 +167,12 @@ public record Model(
         }
 
         // ganhos: velocidade do atingido no primeiro passo cheio sobre a do agente no ultimo passo cheio antes
-        double stickGain = attempt("stickGain", miss, () -> gain(stickV, redV, src, found, Perception.STICK, Perception.RED, "stickGain"));
-        double ballGain = attempt("ballGain", miss, () -> gain(redV, whiteV, src, found, Perception.RED, Perception.WHITE, "ballGain"));
+        // contatos: todos os reconhecidos; os parametros saem do primeiro de cada tipo
+        List<Start> starts = starts(situations);
+        List<Flip> flips = flips(situations);
+        found.addAll(contacts(situations));
+        double stickGain = attempt("stickGain", miss, () -> gain(situations, starts, true, src, "stickGain"));
+        double ballGain = attempt("ballGain", miss, () -> gain(situations, starts, false, src, "ballGain"));
 
         // aceleracao do taco: ajuste linear da velocidade da ponta enquanto cresce
         List<Integer> stickRun = new ArrayList<>();
@@ -183,7 +193,7 @@ public record Model(
         // tabela: onde a componente normal da velocidade de B inverte o sinal
         double[] cushion;
         try {
-            cushion = cushion(situations, whiteV, src, found);
+            cushion = cushion(situations, flips, src);
         } catch (NotEstimated e) {
             for (String p : new String[] {"restitutionNormal", "restitutionTangent", "cushionInset"}) {
                 miss.put(p, e.why);
@@ -341,83 +351,266 @@ public record Model(
         return s / v.size();
     }
 
-    /**
-     * Velocidade do paciente no primeiro passo cheio depois de comecar a mover
-     * sobre a do agente no ultimo passo cheio em que ele ainda se movia antes
-     * (ate tres passos para tras, porque o taco some no impacto).
-     */
-    static double gain(List<double[]> agent, List<double[]> patient, Map<String, String[]> src, List<Contact> contacts,
-                       String agentColor, String patientColor, String parameter) {
-        for (int i = 1; i < patient.size(); i++) {
-            double[] before = patient.get(i - 1);
-            double[] now = patient.get(i);
-            if (now != null && now[2] > STILL && (before == null || before[2] <= STILL)) {
-                for (int back = 1; back <= 3 && i - back >= 0; back++) {
-                    double[] a = agent.get(i - back);
-                    if (a != null && a[2] > STILL) {
-                        // o Collide do paciente agiu na primeira Situation em que ele aparece andando
-                        contacts.add(new Contact(agentColor, patientColor, i, i));
-                        // o primeiro passo do paciente e parcial; o ganho usa o seguinte, o primeiro cheio
-                        if (i + 1 >= patient.size() || patient.get(i + 1) == null) {
-                            throw notEstimated(parameter, patientColor + " ainda nao tem um passo cheio depois do contato");
-                        }
-                        mark(src, agentColor, List.of(i - back), parameter);
-                        mark(src, patientColor, List.of(i + 1), parameter);
-                        return patient.get(i + 1)[2] / a[2];
-                    }
-                }
-                throw notEstimated(parameter, patientColor + " comeca a andar sem " + agentColor + " andando nas tres Situations antes");
-            }
-        }
-        throw notEstimated(parameter, patientColor + " nunca comeca a andar");
+    /** Bolas: as Entities que sao atingidas e andam (podem ser pacientes de um contato entre Entities). */
+    static final String[] BALLS = {Perception.RED, Perception.WHITE};
+    /** Quem pode ser agente de um contato que poe uma bola em movimento. */
+    static final String[] MOVERS = {Perception.STICK, Perception.RED, Perception.WHITE};
+    /** Distancia maxima (px) do centro da bola a linha da borda, alem do raio, para uma inversao contar como tabela. */
+    static final double NEAR_RAIL = 40.0;
+
+    /** Uma bola que comeca a andar: o contato e a posicao da ultima amostra em que o agente ainda andava. */
+    record Start(Contact contact, int agentSample) { }
+
+    /** Uma inversao da velocidade de uma bola junto a borda: o contato e o eixo normal (0 = x, 1 = y). */
+    record Flip(Contact contact, int axis) { }
+
+    /** Todos os contatos reconhecidos nas Situations, em ordem: bolas que comecam a andar e inversoes na tabela. */
+    public static List<Contact> contacts(List<Idea> situations) {
+        List<Contact> out = new ArrayList<>();
+        starts(situations).forEach(s -> out.add(s.contact()));
+        flips(situations).forEach(f -> out.add(f.contact()));
+        out.sort(java.util.Comparator.comparingInt(Contact::situation).thenComparingInt(Contact::recognized));
+        return out;
     }
 
-    /** {restituicao normal, fator tangencial, recuo da linha de contato} na primeira inversao de B. */
-    static double[] cushion(List<Idea> situations, List<double[]> whiteV, Map<String, String[]> src, List<Contact> contacts) {
-        for (int i = 2; i < whiteV.size() - 1; i++) {
-            double[] b = whiteV.get(i - 1);
-            double[] a = whiteV.get(i + 1);
-            if (b == null || a == null || b[2] <= STILL || a[2] <= STILL) {
-                continue;
+    /**
+     * Cada vez que uma bola comeca a andar (parada ou ausente na Situation
+     * anterior, acima de STILL nesta): o agente e quem andava nas tres
+     * Situations antes (o taco some no impacto) e estava mais perto dela.
+     */
+    static List<Start> starts(List<Idea> situations) {
+        List<Start> out = new ArrayList<>();
+        for (String patient : BALLS) {
+            List<double[]> v = series(situations, patient);
+            for (int i = 1; i < v.size(); i++) {
+                double[] before = v.get(i - 1);
+                double[] now = v.get(i);
+                if (now == null || now[2] <= STILL || (before != null && before[2] > STILL)) {
+                    continue;
+                }
+                Idea p = Perception.byColor(situations.get(i), patient);
+                String agent = null;
+                int sample = -1;
+                double best = Double.MAX_VALUE;
+                for (String color : MOVERS) {
+                    if (color.equals(patient)) {
+                        continue;
+                    }
+                    for (int back = 1; back <= 3 && i - back >= 0; back++) {
+                        Idea a = Perception.byColor(situations.get(i - back), color);
+                        if (a != null && Episode.speed(a) > STILL) {
+                            // contato e encostar: o agente (a ponta, no taco) tem que estar perto de onde o
+                            // paciente estava parado, descontado o que ele andou ate a Situation do agente
+                            Idea rest = Perception.byColor(situations.get(i - 1), patient);
+                            Idea at = rest != null ? rest : p;
+                            double d = Math.hypot(Perception.x(a) - Perception.x(at), Perception.y(a) - Perception.y(at));
+                            double reach = radius(a) + radius(at);
+                            Idea tip = a.get(Perception.TIP);
+                            if (tip != null) {
+                                d = Math.hypot((Double) tip.get(Perception.X).getValue() - Perception.x(at),
+                                    (Double) tip.get(Perception.Y).getValue() - Perception.y(at));
+                                reach = radius(at);
+                            }
+                            double dt = Episode.time(situations.get(i)) - Episode.time(situations.get(i - back));
+                            if (d > reach + Episode.speed(a) * dt + CONTACT_SLACK) {
+                                break;
+                            }
+                            if (d < best) {
+                                best = d;
+                                agent = color;
+                                sample = i - back;
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (agent != null) {
+                    // o Collide do paciente agiu na primeira Situation em que ele aparece andando
+                    out.add(new Start(new Contact(agent, patient, i, i), sample));
+                }
             }
-            boolean flipY = b[1] * a[1] < 0 && Math.abs(b[1]) > Math.abs(b[0]) * 0.3;
-            boolean flipX = b[0] * a[0] < 0 && Math.abs(b[0]) > Math.abs(b[1]) * 0.3;
-            if (!flipY && !flipX) {
-                continue;
-            }
-            int n = flipY ? 1 : 0;
-            int t = 1 - n;
-            double en = Math.abs(a[n]) / Math.abs(b[n]);
-            double et = Math.abs(b[t]) < 1e-6 ? 1.0 : Math.abs(a[t]) / Math.abs(b[t]);
-            // linha de contato: posicao extrema do centro de B em torno da inversao, mais meio passo
-            Idea white = Perception.byColor(situations.get(i), Perception.WHITE);
-            Idea border = Perception.byColor(situations.get(i), Perception.BORDER);
-            if (white == null || border == null || border.get(Perception.INNER) == null) {
-                throw notEstimated("cushionInset", "falta B ou o contorno interno da borda na Situation " + i);
-            }
-            double pos = n == 1 ? Perception.y(white) : Perception.x(white);
-            double dt = Episode.time(situations.get(i)) - Episode.time(situations.get(i - 1));
-            double extreme = pos + Math.signum(b[n]) * Math.abs(b[n]) * dt / 2;
-            double radius = Math.sqrt((Integer) white.get(Perception.SIZE).getValue() / Math.PI);
-            Idea inner = border.get(Perception.INNER);
-            double edge;
-            if (n == 1) {
-                edge = b[1] > 0 ? (Integer) inner.get("y1").getValue() : (Integer) inner.get("y0").getValue();
-            } else {
-                edge = b[0] > 0 ? (Integer) inner.get("x1").getValue() : (Integer) inner.get("x0").getValue();
-            }
-            double inset = Math.abs(edge - extreme) - radius;
-            mark(src, Perception.WHITE, List.of(i - 1, i + 1), "restitutionNormal, restitutionTangent");
-            mark(src, Perception.WHITE, List.of(i), "cushionInset");
-            mark(src, Perception.BORDER, List.of(i), "cushionInset");
-            contacts.add(new Contact(Perception.WHITE, Perception.BORDER, i, i + 1));
-            return new double[] {en, et, Math.max(0, inset)};
         }
-        throw notEstimated("restitutionNormal", "B nunca inverte a velocidade numa tabela");
+        out.sort(java.util.Comparator.comparingInt(s -> s.contact().situation()));
+        // Uma bola que volta a passar de STILL depois de um contato em que estava (agente ou paciente),
+        // sem ter parado (acima de REST) desde ele, continua o proprio movimento (o efeito da
+        // tacada a faz acelerar de novo), nao foi atingida outra vez.
+        List<Start> kept = new ArrayList<>();
+        for (Start s : out) {
+            Contact c = s.contact();
+            boolean continuation = false;
+            for (Start k : kept) {
+                Contact p = k.contact();
+                boolean involved = c.patient().equals(p.agent()) || c.patient().equals(p.patient());
+                if (involved && p.recognized() < c.situation() && movingBetween(situations, c.patient(), p.recognized(), c.situation())) {
+                    continuation = true;
+                }
+            }
+            if (!continuation) {
+                kept.add(s);
+            }
+        }
+        return kept;
+    }
+
+    /** Folga (px) na distancia de contato: o centroide percebido e a ponta quantizada. */
+    static final double CONTACT_SLACK = 10.0;
+
+    /** A Entity anda acima de REST em todas as Situations estritamente entre {@code from} e {@code to}? */
+    static boolean movingBetween(List<Idea> situations, String color, int from, int to) {
+        for (int i = from + 1; i < to; i++) {
+            Idea e = Perception.byColor(situations.get(i), color);
+            if (e == null || Episode.speed(e) <= REST) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Cada inversao da componente normal da velocidade de uma bola entre a
+     * Situation anterior e a seguinte, com a bola junto da borda daquele lado
+     * (a linha interna da borda a no maximo o raio mais NEAR_RAIL): uma
+     * tabela. Reconhecida na Situation seguinte, porque so ali a inversao
+     * aparece. Longe da borda, a mesma inversao seria uma colisao entre bolas.
+     */
+    static List<Flip> flips(List<Idea> situations) {
+        List<Flip> out = new ArrayList<>();
+        for (String ball : BALLS) {
+            List<double[]> v = series(situations, ball);
+            for (int i = 2; i < v.size() - 1; i++) {
+                double[] b = v.get(i - 1);
+                double[] a = v.get(i + 1);
+                if (b == null || a == null || b[2] <= STILL || a[2] <= STILL) {
+                    continue;
+                }
+                boolean flipY = b[1] * a[1] < 0 && Math.abs(b[1]) > Math.abs(b[0]) * 0.3;
+                boolean flipX = b[0] * a[0] < 0 && Math.abs(b[0]) > Math.abs(b[1]) * 0.3;
+                if (!flipY && !flipX) {
+                    continue;
+                }
+                int n = flipY ? 1 : 0;
+                Idea e = Perception.byColor(situations.get(i), ball);
+                Idea border = Perception.byColor(situations.get(i), Perception.BORDER);
+                if (e == null || border == null || border.get(Perception.INNER) == null) {
+                    continue;
+                }
+                double pos = n == 1 ? Perception.y(e) : Perception.x(e);
+                double edge = edge(border.get(Perception.INNER), n, b[n]);
+                if (Math.abs(edge - pos) > radius(e) + NEAR_RAIL) {
+                    continue;
+                }
+                out.add(new Flip(new Contact(ball, Perception.BORDER, i, i + 1), n));
+                i += 2;
+            }
+        }
+        out.sort(java.util.Comparator.comparingInt(f -> f.contact().situation()));
+        return out;
+    }
+
+    /** Linha interna da borda no eixo {@code axis}, do lado para onde a bola ia (sinal da velocidade). */
+    private static double edge(Idea inner, int axis, double velocity) {
+        if (axis == 1) {
+            return velocity > 0 ? (Integer) inner.get("y1").getValue() : (Integer) inner.get("y0").getValue();
+        }
+        return velocity > 0 ? (Integer) inner.get("x1").getValue() : (Integer) inner.get("x0").getValue();
+    }
+
+    private static double radius(Idea ball) {
+        return Math.sqrt((Integer) ball.get(Perception.SIZE).getValue() / Math.PI);
+    }
+
+    /**
+     * Ganho no primeiro contato do tipo (taco em bola, ou bola em bola):
+     * velocidade do paciente no primeiro passo cheio depois de comecar a andar
+     * sobre a do agente no ultimo passo em que ainda andava.
+     */
+    static double gain(List<Idea> situations, List<Start> starts, boolean byStick, Map<String, String[]> src, String parameter) {
+        for (Start s : starts) {
+            Contact c = s.contact();
+            if (Perception.STICK.equals(c.agent()) != byStick) {
+                continue;
+            }
+            int i = c.situation();
+            // o primeiro passo do paciente e parcial; o ganho usa o seguinte, o primeiro cheio
+            Idea next = i + 1 < situations.size() ? Perception.byColor(situations.get(i + 1), c.patient()) : null;
+            if (next == null) {
+                throw notEstimated(parameter, c.patient() + " ainda nao tem um passo cheio depois do contato");
+            }
+            Idea agent = Perception.byColor(situations.get(s.agentSample()), c.agent());
+            mark(src, c.agent(), List.of(s.agentSample()), parameter);
+            mark(src, c.patient(), List.of(i + 1), parameter);
+            return Episode.speed(next) / Episode.speed(agent);
+        }
+        throw notEstimated(parameter, byStick ? "nenhuma bola comeca a andar pelo taco" : "nenhuma bola comeca a andar por outra bola");
+    }
+
+    /** {restituicao normal, fator tangencial, recuo da linha de contato} na primeira tabela. */
+    static double[] cushion(List<Idea> situations, List<Flip> flips, Map<String, String[]> src) {
+        if (flips.isEmpty()) {
+            throw notEstimated("restitutionNormal", "nenhuma bola inverte a velocidade numa tabela");
+        }
+        Flip f = flips.get(0);
+        String ball = f.contact().agent();
+        int i = f.contact().situation();
+        int n = f.axis();
+        int t = 1 - n;
+        List<double[]> v = series(situations, ball);
+        double[] b = v.get(i - 1);
+        double[] a = v.get(i + 1);
+        double en = Math.abs(a[n]) / Math.abs(b[n]);
+        double et = Math.abs(b[t]) < 1e-6 ? 1.0 : Math.abs(a[t]) / Math.abs(b[t]);
+        // linha de contato: posicao extrema do centro da bola em torno da inversao, mais meio passo
+        Idea e = Perception.byColor(situations.get(i), ball);
+        Idea border = Perception.byColor(situations.get(i), Perception.BORDER);
+        double pos = n == 1 ? Perception.y(e) : Perception.x(e);
+        double dt = Episode.time(situations.get(i)) - Episode.time(situations.get(i - 1));
+        double extreme = pos + Math.signum(b[n]) * Math.abs(b[n]) * dt / 2;
+        double inset = Math.abs(edge(border.get(Perception.INNER), n, b[n]) - extreme) - radius(e);
+        mark(src, ball, List.of(i - 1, i + 1), "restitutionNormal, restitutionTangent");
+        mark(src, ball, List.of(i), "cushionInset");
+        mark(src, Perception.BORDER, List.of(i), "cushionInset");
+        return new double[] {en, et, Math.max(0, inset)};
     }
 
     private static NotEstimated notEstimated(String parameter, String why) {
         return new NotEstimated(parameter, why);
+    }
+
+    /** Os parametros na ordem de {@link #PARAMETERS}. */
+    public double[] values() {
+        return new double[] {slideDeceleration, rollDeceleration, rollFraction, ballGain, stickGain, stickAcceleration,
+            restitutionNormal, restitutionTangent, cushionInset};
+    }
+
+    /**
+     * Media de varios modelos, parametro a parametro, so entre os que o
+     * estimaram (NaN fica de fora); NaN onde nenhum estimou. E como o modelo
+     * aprende em curso (F8): cada episodio observado contribui com o que pode
+     * estimar dele.
+     */
+    public static Model average(List<Model> models) {
+        double[] sum = new double[PARAMETERS.size()];
+        int[] count = new int[PARAMETERS.size()];
+        for (Model m : models) {
+            double[] v = m.values();
+            for (int i = 0; i < v.length; i++) {
+                if (!Double.isNaN(v[i])) {
+                    sum[i] += v[i];
+                    count[i]++;
+                }
+            }
+        }
+        double[] r = new double[sum.length];
+        for (int i = 0; i < r.length; i++) {
+            r[i] = count[i] == 0 ? Double.NaN : sum[i] / count[i];
+        }
+        return new Model(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]);
+    }
+
+    /** O mesmo modelo com outra aceleracao do taco: uma intervencao mais forte ou mais fraca (F8). */
+    public Model withStickAcceleration(double a) {
+        return new Model(slideDeceleration, rollDeceleration, rollFraction, ballGain, stickGain, a,
+            restitutionNormal, restitutionTangent, cushionInset);
     }
 
     @Override

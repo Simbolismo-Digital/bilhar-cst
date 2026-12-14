@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.unicamp.abwm.bilhar.abwm.Simulation;
 import br.unicamp.abwm.bilhar.episode.Episode;
 import br.unicamp.abwm.bilhar.episode.EpisodeHabit;
 import br.unicamp.abwm.bilhar.perception.PerceptionHabit;
@@ -302,7 +303,7 @@ class AffordanceTest {
     @Test
     void aplicarOsHabitsReproduzAGravacao() {
         double dt = 1.0 / rec.fps();
-        HabitReplay sim = new HabitReplay(Episode.initial(observed), model, interventionTime());
+        Simulation sim = new Simulation(Episode.initial(observed), model, interventionTime());
         sim.run(rec.frames() - 1, dt);
         List<Idea> simulated = Episode.situations(sim.episode());
         assertEquals(rec.frames(), simulated.size());

@@ -1,4 +1,4 @@
-"""Linha de comando: ``bilhar-sim view`` e ``bilhar-sim record``."""
+"""Linha de comando: ``bilhar-sim view``, ``bilhar-sim record`` e ``bilhar-sim random``."""
 
 from __future__ import annotations
 
@@ -15,10 +15,13 @@ def _add_scenario_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--distance", type=float, default=d.distance, help=f"distancia A-B em m (padrao {d.distance})")
     p.add_argument("--angle", type=float, default=d.angle_deg, help=f"direcao A->B em graus (padrao {d.angle_deg})")
     p.add_argument("--backspin", type=float, default=d.backspin, help=f"ponto de contato b (padrao {d.backspin})")
+    p.add_argument("--x0", type=float, default=d.x0, help=f"posicao x de A em m (padrao {d.x0})")
+    p.add_argument("--y0", type=float, default=d.y0, help=f"posicao y de A em m (padrao {d.y0})")
 
 
 def _scenario(args) -> Scenario:
-    return Scenario(speed=args.speed, distance=args.distance, angle_deg=args.angle, backspin=args.backspin)
+    return Scenario(speed=args.speed, distance=args.distance, angle_deg=args.angle, backspin=args.backspin,
+                    x0=args.x0, y0=args.y0)
 
 
 def cmd_view(args) -> int:
@@ -45,6 +48,25 @@ def cmd_record(args) -> int:
     return 0
 
 
+def cmd_random(args) -> int:
+    import json
+
+    from bilhar_sim.record import record
+    from bilhar_sim.render import RenderConfig
+    from bilhar_sim.scenario import random_scenario
+
+    sc = random_scenario(args.seed)
+    print("jogada sorteada:", json.dumps({"shot_seed": args.seed, **sc.to_dict()}))
+    out = Path(args.out)
+    record(out, sc, RenderConfig())
+    # a semente do sorteio vai junto da jogada: a mesma semente refaz a mesma gravacao
+    meta_path = out / "meta.json"
+    meta = json.loads(meta_path.read_text())
+    meta["shot_seed"] = args.seed
+    meta_path.write_text(json.dumps(meta, indent=2))
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="bilhar-sim", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -61,6 +83,11 @@ def main(argv=None) -> int:
     p_rec.add_argument("--fps", type=float, default=30.0)
     p_rec.add_argument("--camera", type=float, default=3.7, help="distancia da camera ao centro da mesa, em m")
     p_rec.set_defaults(fn=cmd_record)
+
+    p_rnd = sub.add_parser("random", help="sorteia uma jogada valida (semente) e grava como o record")
+    p_rnd.add_argument("--seed", type=int, required=True, help="semente do sorteio: a mesma semente da a mesma jogada")
+    p_rnd.add_argument("--out", required=True, help="pasta de saida (apagada se existir)")
+    p_rnd.set_defaults(fn=cmd_random)
 
     args = parser.parse_args(argv)
     return args.fn(args)

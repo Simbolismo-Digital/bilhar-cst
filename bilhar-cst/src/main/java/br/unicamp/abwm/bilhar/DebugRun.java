@@ -10,17 +10,19 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.Semaphore;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -95,6 +97,16 @@ abstract class DebugRun<R extends DebugRun.Row> {
         default String extraCaption() {
             return "";
         }
+
+        /** Idea da segunda aba extra ({@link #extraTab2()}), ou nula. */
+        default Idea extra2() {
+            return null;
+        }
+
+        /** Legenda da segunda aba extra. */
+        default String extra2Caption() {
+            return "";
+        }
     }
 
     /** Uma chegada, anotada pelo observador: o frame em CAMERA, o que estava na memoria observada e o timestamp dela. */
@@ -159,6 +171,73 @@ abstract class DebugRun<R extends DebugRun.Row> {
     void reset() {
     }
 
+    /**
+     * Gravacao de uma rodada nova (2 em diante), pedida no botao de
+     * {@link #newRoundLabel()} ou, sem janela, a cada rodada seguida; padrao: a
+     * mesma da primeira. Roda fora da janela e pode demorar (o ABWM grava uma
+     * jogada nova aqui).
+     */
+    Recording nextRecording(int round, Recording first) throws Exception {
+        return first;
+    }
+
+    /** A janela, quando ha (para {@link #progress}). */
+    private volatile Viewer viewer;
+
+    /** Mensagem na linha de estado (e no console), para avisar o que uma preparacao demorada esta fazendo. */
+    void progress(String s) {
+        System.out.println(s);
+        Viewer v = viewer;
+        if (v != null) {
+            v.status(s);
+        }
+    }
+
+    /** Antes de cada rodada (a primeira inclusive), com a gravacao dela; padrao: nada. */
+    void beforeRound(int round, Recording rec) {
+    }
+
+    /**
+     * Rotulo de um segundo botao, ao lado de "repetir a rodada", que pede uma
+     * rodada com outra gravacao ({@link #nextRecording}); nulo (padrao) para nao
+     * ter o botao.
+     */
+    String newRoundLabel() {
+        return null;
+    }
+
+    /**
+     * Guardar as rodadas anteriores e mostrar um seletor delas na linha de
+     * estado, para revisar qualquer uma? Padrao: nao (cada rodada substitui a
+     * anterior).
+     */
+    boolean keepRounds() {
+        return false;
+    }
+
+    /** Nome da rodada no seletor; padrao "rodada N". */
+    String roundTitle(int round, Recording rec) {
+        return "rodada " + round;
+    }
+
+    /** Rodadas seguidas sem janela (com {@code --no-window}); padrao 1. */
+    int headlessRounds() {
+        return 1;
+    }
+
+    /**
+     * Argumento proprio da subclasse em {@code args[i]}: devolve quantos
+     * elementos consumiu (0 se nao e dela). Padrao: nenhum.
+     */
+    int parseArg(String[] args, int i) {
+        return 0;
+    }
+
+    /** Nome de uma segunda aba extra, para {@link Row#extra2()}, depois da primeira; nulo (padrao) para nao ter. */
+    String extraTab2() {
+        return null;
+    }
+
     /** A aba extra comeca expandida? Padrao: recolhida (o Episode da F5 tem milhares de nos). */
     boolean extraExpanded() {
         return false;
@@ -189,10 +268,17 @@ abstract class DebugRun<R extends DebugRun.Row> {
     void run(String[] args) throws InterruptedException {
         Path dir = Path.of("src/test/resources/recordings/padrao");
         boolean noWindow = false;
+        Path snapshots = null;
         for (int i = 0; i < args.length; i++) {
+            int used = parseArg(args, i);
+            if (used > 0) {
+                i += used - 1;
+                continue;
+            }
             switch (args[i]) {
                 case "--recording" -> dir = Path.of(args[++i]);
                 case "--no-window" -> noWindow = true;
+                case "--snapshot" -> snapshots = Path.of(args[++i]);
                 default -> {
                     System.err.println("argumento desconhecido: " + args[i]);
                     System.exit(2);
@@ -200,30 +286,92 @@ abstract class DebugRun<R extends DebugRun.Row> {
             }
         }
 
-        Recording rec = Recording.load(dir);
-        String header = String.format("gravacao %s: %d frames %dx%d a %.0f fps, t de %.2f a %.2f s",
-            dir, rec.frames(), rec.width(), rec.height(), rec.fps(), rec.time(0), rec.time(rec.frames() - 1));
+        Recording first = Recording.load(dir);
+        Recording rec = first;
+        String header = header(rec);
         System.out.println(header);
 
         boolean window = !noWindow && !GraphicsEnvironment.isHeadless();
-        Viewer viewer = window ? new Viewer(rec.width(), rec.height(), header) : null;
+        // sem tela, com --snapshot, a janela e montada sem JFrame so para ser gravada em PNG
+        Viewer viewer = window || snapshots != null ? new Viewer(rec.width(), rec.height(), header, window, roundTitle(1, rec), rec) : null;
         if (!window) {
             System.out.println("sem janela (" + (noWindow ? "--no-window" : "ambiente sem tela") + "): so console");
         }
+        this.viewer = viewer;
+        int round = 1;
         while (true) {
+            if (viewer != null) {
+                // ja mostra o primeiro frame da rodada enquanto ela se prepara
+                viewer.preview(rec);
+            }
+            beforeRound(round, rec);
             round(rec, header, viewer);
-            if (viewer == null) {
+            if (snapshots != null) {
+                viewer.snapshot(snapshots.resolve(String.format("%s-rodada-%02d.png", name(), round)));
+            }
+            if (!window) {
+                if (round < headlessRounds()) {
+                    round++;
+                    reset();
+                    rec = nextRecordingOrExit(round, first);
+                    header = header(rec);
+                    System.out.println();
+                    System.out.println("=== rodada " + round + " ===");
+                    System.out.println(header);
+                    if (viewer != null) {
+                        viewer.restart(header, roundTitle(round, rec), rec);
+                    }
+                    continue;
+                }
                 // Os codelets do CST usam java.util.Timer, cuja thread nao e daemon
                 // (bug A em BUGS_CST.md): sem isto a JVM ficaria viva depois do fim.
                 System.exit(0);
             }
-            System.out.println("feche a janela para sair, ou clique em \"repetir a rodada\"");
-            viewer.awaitReplay();
+            System.out.println("feche a janela para sair, ou clique em \"repetir a rodada\""
+                + (newRoundLabel() == null ? "" : " ou \"" + newRoundLabel() + "\""));
+            Recording next = null;
+            while (next == null) {
+                // "repetir a rodada" traz a gravacao da rodada mostrada; o outro botao, nada (gravacao nova)
+                Recording asked = viewer.awaitRequest();
+                if (asked != null) {
+                    next = asked;
+                    break;
+                }
+                viewer.status("preparando a rodada " + (round + 1) + "...");
+                try {
+                    next = nextRecording(round + 1, first);
+                } catch (Exception e) {
+                    // com janela, uma falha ao preparar a rodada nao fecha nada: avisa e deixa tentar de novo
+                    System.err.println("nao consegui preparar a rodada " + (round + 1) + ": " + e.getMessage());
+                    String firstLine = String.valueOf(e.getMessage()).lines().findFirst().orElse("");
+                    viewer.status("nao consegui preparar a rodada " + (round + 1) + " (detalhes no console): " + firstLine);
+                    viewer.enableReplay();
+                }
+            }
+            round++;
             reset();
-            viewer.restart(header);
+            rec = next;
+            header = header(rec);
+            viewer.restart(header, roundTitle(round, rec), rec);
             System.out.println();
-            System.out.println("=== nova rodada ===");
+            System.out.println("=== rodada " + round + " ===");
+            System.out.println(header);
         }
+    }
+
+    private Recording nextRecordingOrExit(int round, Recording first) {
+        try {
+            return nextRecording(round, first);
+        } catch (Exception e) {
+            System.err.println("nao consegui preparar a rodada " + round + ": " + e.getMessage());
+            System.exit(1);
+            return null;
+        }
+    }
+
+    static String header(Recording rec) {
+        return String.format("gravacao %s: %d frames %dx%d a %.0f fps, t de %.2f a %.2f s",
+            rec.dir(), rec.frames(), rec.width(), rec.height(), rec.fps(), rec.time(0), rec.time(rec.frames() - 1));
     }
 
     /** Uma rodada: Mind nova, sensor do primeiro ao ultimo frame, resumo. */
@@ -330,6 +478,7 @@ abstract class DebugRun<R extends DebugRun.Row> {
         private final BufferedImage image;
         private final IdeaView ideaView = new IdeaView();
         private final IdeaView extraView = extraTab() == null ? null : new IdeaView(extraExpanded());
+        private final IdeaView extraView2 = extraTab2() == null ? null : new IdeaView(extraExpanded());
         private final JTextArea ideaText;
         private final JTextArea summaryText;
         private final JTabbedPane tabs;
@@ -337,11 +486,20 @@ abstract class DebugRun<R extends DebugRun.Row> {
         private final JTable table;
         private final RowsModel model = new RowsModel();
         private final JButton replay = new JButton("repetir a rodada");
-        private final Semaphore replayRequests = new Semaphore(0);
+        private final JButton newRound = newRoundLabel() == null ? null : new JButton(newRoundLabel());
+        /** Pedidos dos botoes: a gravacao a repetir, ou {@link #NEW} para uma gravacao nova. */
+        private final BlockingQueue<Object> requests = new LinkedBlockingQueue<>();
+        private final Object NEW = new Object();
+        private final JPanel content = new JPanel(new BorderLayout());
+        /** Rodadas guardadas ({@link #keepRounds()}): linhas e resumo de cada uma; a ultima e a corrente. */
+        private final List<Round> rounds = new ArrayList<>();
+        private final JComboBox<String> roundSelector = new JComboBox<>();
+        private boolean selectingRound;
         /** Verdadeiro enquanto a selecao da tabela vem de um clique na aba extra. */
         private boolean selectingFromExtra;
 
-        Viewer(int width, int height, String header) {
+        Viewer(int width, int height, String header, boolean withFrame, String firstTitle, Recording firstRec) {
+            rounds.add(new Round(firstTitle, model.rows, firstRec));
             image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
             canvas = new JPanel() {
                 @Override
@@ -364,9 +522,12 @@ abstract class DebugRun<R extends DebugRun.Row> {
                     }
                 }
             });
-            if (extraView != null) {
-                // clicar num no da aba extra pode levar a um frame; a aba extra fica como esta
-                extraView.onSelect(path -> {
+            for (IdeaView v : new IdeaView[] {extraView, extraView2}) {
+                if (v == null) {
+                    continue;
+                }
+                // clicar num no de uma aba extra pode levar a um frame; a aba fica como esta
+                v.onSelect(path -> {
                     Integer frameIndex = frameOfExtraSelection(path);
                     if (frameIndex == null) {
                         return;
@@ -401,6 +562,9 @@ abstract class DebugRun<R extends DebugRun.Row> {
             if (extraView != null) {
                 tabs.addTab(extraTab(), extraView);
             }
+            if (extraView2 != null) {
+                tabs.addTab(extraTab2(), extraView2);
+            }
             tabs.addTab("Resumo", new JScrollPane(summaryText));
 
             JSplitPane bottom = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableScroll, tabs);
@@ -417,33 +581,143 @@ abstract class DebugRun<R extends DebugRun.Row> {
             });
             replay.setEnabled(false);
             replay.addActionListener(e -> {
-                replay.setEnabled(false);
-                replayRequests.release();
+                setButtons(false);
+                // repete a rodada mostrada (com o seletor, pode ser uma anterior)
+                Round shown = rounds.stream().filter(r -> r.rows == model.rows).findFirst().orElse(current());
+                requests.add(shown.rec);
             });
             JPanel buttons = new JPanel();
+            if (newRound != null) {
+                newRound.setEnabled(false);
+                newRound.addActionListener(e -> {
+                    setButtons(false);
+                    requests.add(NEW);
+                });
+                buttons.add(newRound);
+            }
             buttons.add(replay);
             buttons.add(live);
             JPanel top = new JPanel(new BorderLayout());
             top.add(status, BorderLayout.CENTER);
             top.add(buttons, BorderLayout.EAST);
+            if (keepRounds()) {
+                // seletor das rodadas guardadas, a esquerda da linha de estado
+                roundSelector.addItem(firstTitle);
+                roundSelector.addActionListener(e -> {
+                    if (!selectingRound && roundSelector.getSelectedIndex() >= 0) {
+                        showRound(rounds.get(roundSelector.getSelectedIndex()));
+                    }
+                });
+                top.add(roundSelector, BorderLayout.WEST);
+            }
 
             JSplitPane main = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(canvas), bottom);
             main.setResizeWeight(0.6);
 
-            frame = new JFrame(windowTitle());
-            frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-            frame.setLayout(new BorderLayout());
-            frame.add(top, BorderLayout.NORTH);
-            frame.add(main, BorderLayout.CENTER);
-            frame.pack();
-            frame.setLocationByPlatform(true);
-            frame.setVisible(true);
+            content.add(top, BorderLayout.NORTH);
+            content.add(main, BorderLayout.CENTER);
+            if (withFrame) {
+                frame = new JFrame(windowTitle());
+                frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+                frame.setLayout(new BorderLayout());
+                frame.add(content, BorderLayout.CENTER);
+                frame.pack();
+                frame.setLocationByPlatform(true);
+                frame.setVisible(true);
+            } else {
+                frame = null;
+            }
+        }
+
+        private Round current() {
+            return rounds.get(rounds.size() - 1);
+        }
+
+        /** Mostra as linhas e o resumo de uma rodada guardada, no ultimo frame dela. */
+        private void showRound(Round r) {
+            table.clearSelection();
+            model.setRows(r.rows);
+            summaryText.setText(r.summary == null ? r.title + "\n(rodando...)" : r.summary);
+            if (model.getRowCount() > 0) {
+                display(model.get(model.getRowCount() - 1), model.getRowCount() - 1);
+                showExtra(model.get(model.getRowCount() - 1));
+            }
+        }
+
+        void status(String s) {
+            SwingUtilities.invokeLater(() -> status.setText("  " + s));
+        }
+
+        /** Desenha o primeiro frame da gravacao, sem sobreposicao, antes da rodada comecar. */
+        void preview(Recording rec) {
+            int[][] px = rec.frame(0);
+            SwingUtilities.invokeLater(() -> {
+                int w = Math.min(image.getWidth(), px[0].length);
+                for (int y = 0; y < Math.min(image.getHeight(), px.length); y++) {
+                    image.setRGB(0, y, w, 1, px[y], 0, w);
+                }
+                canvas.repaint();
+            });
+        }
+
+        void enableReplay() {
+            SwingUtilities.invokeLater(() -> setButtons(true));
+        }
+
+        private void setButtons(boolean enabled) {
+            replay.setEnabled(enabled);
+            if (newRound != null) {
+                newRound.setEnabled(enabled);
+            }
+        }
+
+        /** Grava o conteudo da janela, num frame do meio da rodada, em PNG (sem tela). */
+        void snapshot(Path file) {
+            try {
+                SwingUtilities.invokeAndWait(() -> {
+                    if (model.getRowCount() > 0) {
+                        int k = model.getRowCount() * 2 / 5;
+                        table.setRowSelectionInterval(k, k);
+                    }
+                    content.setSize(1100, 1000);
+                    layoutAll(content);
+                    layoutAll(content);
+                    BufferedImage img = new BufferedImage(1100, 1000, BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g = img.createGraphics();
+                    content.printAll(g);
+                    g.dispose();
+                    try {
+                        Files.createDirectories(file.getParent());
+                        javax.imageio.ImageIO.write(img, "png", file.toFile());
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    table.clearSelection();
+                });
+                System.out.println("janela gravada em " + file.toAbsolutePath());
+            } catch (Exception e) {
+                System.err.println("nao consegui gravar a janela: " + e.getMessage());
+            }
+        }
+
+        private void layoutAll(java.awt.Container c) {
+            c.doLayout();
+            for (java.awt.Component k : c.getComponents()) {
+                if (k instanceof java.awt.Container cc) {
+                    layoutAll(cc);
+                }
+            }
         }
 
         /** Chamado pela analise a cada frame. */
         void received(R row) {
             SwingUtilities.invokeLater(() -> {
-                model.add(row);
+                current().rows.add(row);
+                if (model.rows != current().rows) {
+                    // revendo outra rodada: a corrente segue guardando os frames
+                    return;
+                }
+                model.fireTableRowsInserted(model.getRowCount() - 1, model.getRowCount() - 1);
                 if (liveUpdates() && model.getRowCount() > 1) {
                     model.fireTableRowsUpdated(0, model.getRowCount() - 2);
                 }
@@ -473,46 +747,82 @@ abstract class DebugRun<R extends DebugRun.Row> {
         }
 
         private void showExtra(R row) {
-            if (extraView == null) {
-                return;
+            if (extraView != null) {
+                if (row.extra() != null) {
+                    extraView.show(row.extra(), row.extraCaption());
+                } else {
+                    extraView.clear(row.extraCaption());
+                }
             }
-            if (row.extra() != null) {
-                extraView.show(row.extra(), row.extraCaption());
-            } else {
-                extraView.clear(row.extraCaption());
+            if (extraView2 != null) {
+                if (row.extra2() != null) {
+                    extraView2.show(row.extra2(), row.extra2Caption());
+                } else {
+                    extraView2.clear(row.extra2Caption());
+                }
             }
         }
 
         void finished(List<String> summary) {
             SwingUtilities.invokeLater(() -> {
-                frame.setTitle(windowTitle() + "  (fim da gravacao, clique numa linha para ver o frame)");
-                summaryText.setText(String.join("\n", summary));
+                if (frame != null) {
+                    frame.setTitle(windowTitle() + "  (fim da gravacao, clique numa linha para ver o frame)");
+                }
+                current().summary = String.join("\n", summary);
+                if (model.rows != current().rows) {
+                    setButtons(true);
+                    return;
+                }
+                summaryText.setText(current().summary);
                 tabs.setTitleAt(tabs.getTabCount() - 1, "Resumo (fim)");
+                if (liveUpdates() && model.getRowCount() > 0) {
+                    // o resumo pode completar celulas e a linha de estado (o ABWM compara no fim):
+                    // repinta a tabela e redesenha o frame mostrado
+                    model.fireTableRowsUpdated(0, model.getRowCount() - 1);
+                    int shown = table.getSelectedRow() >= 0 ? table.getSelectedRow() : model.getRowCount() - 1;
+                    display(model.get(shown), shown);
+                }
                 if (model.getRowCount() > 0) {
                     int shown = table.getSelectedRow() >= 0 ? table.getSelectedRow() : model.getRowCount() - 1;
                     showExtra(model.get(shown));
                 }
-                replay.setEnabled(true);
+                setButtons(true);
             });
         }
 
-        /** Espera o clique em "repetir a rodada". */
-        void awaitReplay() throws InterruptedException {
-            replayRequests.acquire();
+        /** Espera um clique: a gravacao a repetir, ou nulo para uma gravacao nova. */
+        Recording awaitRequest() throws InterruptedException {
+            Object r = requests.take();
+            return r == NEW ? null : (Recording) r;
         }
 
-        /** Limpa a janela para uma rodada nova. */
-        void restart(String header) throws InterruptedException {
+        /** Limpa a janela para uma rodada nova (com {@link #keepRounds()}, guarda a anterior no seletor). */
+        void restart(String header, String title, Recording rec) throws InterruptedException {
             try {
                 SwingUtilities.invokeAndWait(() -> {
                     table.clearSelection();
-                    model.clear();
-                    frame.setTitle(windowTitle());
+                    Round r = new Round(title, new CopyOnWriteArrayList<>(), rec);
+                    if (keepRounds()) {
+                        rounds.add(r);
+                        selectingRound = true;
+                        roundSelector.addItem(title);
+                        roundSelector.setSelectedIndex(roundSelector.getItemCount() - 1);
+                        selectingRound = false;
+                    } else {
+                        rounds.set(0, r);
+                    }
+                    model.setRows(r.rows);
+                    if (frame != null) {
+                        frame.setTitle(windowTitle());
+                    }
                     summaryText.setText(header + "\n(rodando...)");
                     tabs.setTitleAt(tabs.getTabCount() - 1, "Resumo");
                     status.setText(" ");
                     if (extraView != null) {
                         extraView.clear("");
+                    }
+                    if (extraView2 != null) {
+                        extraView2.clear("");
                     }
                 });
             } catch (java.lang.reflect.InvocationTargetException e) {
@@ -521,21 +831,31 @@ abstract class DebugRun<R extends DebugRun.Row> {
         }
     }
 
-    /** Modelo da tabela: uma linha por frame analisado. */
-    final class RowsModel extends AbstractTableModel {
-        private final List<R> rows = new CopyOnWriteArrayList<>();
+    /** Uma rodada guardada: o nome, as linhas e o resumo (nulo enquanto roda). */
+    final class Round {
+        final String title;
+        final List<R> rows;
+        final Recording rec;
+        volatile String summary;
 
-        void add(R row) {
-            rows.add(row);
-            fireTableRowsInserted(rows.size() - 1, rows.size() - 1);
+        Round(String title, List<R> rows, Recording rec) {
+            this.title = title;
+            this.rows = rows;
+            this.rec = rec;
         }
+    }
+
+    /** Modelo da tabela: uma linha por frame analisado, da rodada mostrada. */
+    final class RowsModel extends AbstractTableModel {
+        private List<R> rows = new CopyOnWriteArrayList<>();
 
         R get(int i) {
             return rows.get(i);
         }
 
-        void clear() {
-            rows.clear();
+        /** Passa a mostrar estas linhas (a lista e da rodada; nao e copiada). */
+        void setRows(List<R> rows) {
+            this.rows = rows;
             fireTableDataChanged();
         }
 

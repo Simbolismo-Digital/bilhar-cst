@@ -26,10 +26,13 @@ import java.util.List;
  * a primeira em que a mudanca de velocidade aparece;</li>
  * <li>cada trecho em que uma Entity com Move ({@link Affordances#moves}) anda,
  * fora desses contatos, e um Causal Episode de {@code Move} dela mesma. O
- * trecho comeca quando a velocidade passa de {@link Model#STILL} e so termina
- * quando ela cai a {@link #REST} ou menos (a Entity parou de fato), ou quando
- * a Entity some ou entra num contato; precisa de pelo menos
- * {@link #MIN_FRAMES} Situations. Triggering Situation a anterior ao trecho,
+ * trecho comeca quando a velocidade passa de {@link Model#STILL}, ou logo
+ * depois de um contato com ela se ja estiver acima de {@link #REST}, e so
+ * termina quando ela cai a {@link #REST} ou menos (a Entity parou de fato),
+ * ou quando a Entity some ou entra num contato; precisa passar de
+ * {@link Model#STILL} em algum momento; trechos separados por ate
+ * {@link #GAP} Situations sem contato no meio sao um so; sem contato que o
+ * cause, precisa de pelo menos {@link #MIN_FRAMES} Situations. Triggering Situation a anterior ao trecho,
  * Terminal Situation a primeira depois dele. Se ate {@link #GAP} Situations
  * antes do trecho terminou um contato com a Entity, e autointervencao (ela e
  * agente e paciente) e a Triggering Situation e o fim desse contato; senao, o
@@ -67,13 +70,8 @@ public final class CausalEpisodes {
     /** Entity que so define a Terminal Situation de um Move (artigo, episodio 3). */
     public static final String PARTICIPANT = "participant";
 
-    /**
-     * Velocidade (px/s) a partir da qual uma Entity que andava conta como
-     * parada: acima do ruido de uma Entity parada (ate 1,2 px/s na gravacao
-     * padrao), abaixo do arrasto final de uma bola. Comecar a andar continua
-     * exigindo {@link Model#STILL}.
-     */
-    public static final double REST = 2.0;
+    /** Velocidade (px/s) a partir da qual uma Entity que andava conta como parada ({@link Model#REST}). */
+    public static final double REST = Model.REST;
     /** Situations minimas de um trecho de movimento: um frame so e ruido. */
     public static final int MIN_FRAMES = 2;
     /** Situations de folga entre o fim de um contato e o comeco do Move que ele causou. */
@@ -121,20 +119,47 @@ public final class CausalEpisodes {
                     }
                 }
             }
+            // trechos: comeca acima de STILL, ou logo depois de um contato com ela ja acima de REST
+            // (continua o movimento que o contato deu); segue enquanto estiver acima de REST
+            List<int[]> runs = new ArrayList<>();
             int s = -1;
+            double peak = 0;
             for (int p = 0; p <= n; p++) {
                 // -1: fora da imagem, dentro de um contato ou depois da ultima Situation
                 double v = p < n && !inContact[p] ? speed(situations.get(p), color) : -1;
                 if (s < 0) {
-                    if (v > Model.STILL) {
+                    boolean resume = p > 0 && v > REST && contactEndsAt(collides, color, p - 1);
+                    if (v > Model.STILL || resume) {
                         s = p;
+                        peak = v;
                     }
                 } else if (v <= REST) {
-                    Step move = move(color, s, p - 1, n, collides);
-                    if (move != null) {
-                        steps.add(move);
-                    }
+                    runs.add(new int[] {s, p - 1, peak > Model.STILL ? 1 : 0});
                     s = -1;
+                } else {
+                    peak = Math.max(peak, v);
+                }
+            }
+            // trechos da mesma Entity separados por ate GAP Situations, sem contato no meio, sao um so
+            // (a ponta do taco, quantizada, anda 0 ou 1 px por frame no comeco de uma tacada fraca)
+            List<int[]> merged = new ArrayList<>();
+            for (int[] r : runs) {
+                int[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+                if (last != null && r[0] - last[1] - 1 <= GAP && !contactBetween(collides, color, last[1], r[0])) {
+                    last[1] = r[1];
+                    last[2] = Math.max(last[2], r[2]);
+                } else {
+                    merged.add(r);
+                }
+            }
+            for (int[] r : merged) {
+                // um Move passa de STILL em algum momento: o residuo lento depois de um contato nao conta
+                if (r[2] == 0) {
+                    continue;
+                }
+                Step move = move(color, r[0], r[1], n, collides);
+                if (move != null) {
+                    steps.add(move);
                 }
             }
         }
@@ -142,11 +167,28 @@ public final class CausalEpisodes {
         return steps;
     }
 
-    /** O Move de um trecho [s, e] de movimento, ou nulo se o trecho e curto demais. */
-    private static Step move(String color, int s, int e, int n, List<Step> collides) {
-        if (e - s + 1 < MIN_FRAMES) {
-            return null;
+    /** Algum contato com a Entity termina na Situation {@code p}? */
+    private static boolean contactEndsAt(List<Step> collides, String color, int p) {
+        for (Step c : collides) {
+            if (involves(c, color) && c.terminal() == p) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    /** Algum contato com a Entity entre as Situations {@code from} e {@code to}? */
+    private static boolean contactBetween(List<Step> collides, String color, int from, int to) {
+        for (Step c : collides) {
+            if (involves(c, color) && c.terminal() >= from && c.triggering() <= to) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** O Move de um trecho [s, e] de movimento, ou nulo se for ruido (curto e sem contato que o cause). */
+    private static Step move(String color, int s, int e, int n, List<Step> collides) {
         // causa: o contato com a Entity que terminou mais perto antes do trecho, dentro da folga
         Step cause = null;
         for (Step c : collides) {
@@ -154,6 +196,9 @@ public final class CausalEpisodes {
                 && (cause == null || c.terminal() > cause.terminal())) {
                 cause = c;
             }
+        }
+        if (cause == null && e - s + 1 < MIN_FRAMES) {
+            return null;
         }
         int terminal = e + 1 < n ? e + 1 : -1;
         // participante: a outra Entity do contato em que o trecho termina
@@ -197,10 +242,10 @@ public final class CausalEpisodes {
      * </ul>
      */
     public static Idea build(List<Idea> situations, Model model, List<Step> steps) {
+        // Os filhos entram direto na lista, na ordem em que acontecem: o Idea.add reordena a cada
+        // insercao com o IdeaComparator do CST, que se perde com indices entre colchetes (bug C) e
+        // embaralhava a cadeia (1, 3, 5, ..., 2, 4). Como as Situations do Episode na F5.
         Idea root = new Idea(ROOT, "", 0);
-        root.add(new Idea(CameraSensorCodelet.INDEX, Episode.index(situations.get(situations.size() - 1)), 1));
-        root.add(new Idea(SITUATION, situations.get(situations.size() - 1), 2));
-        root.add(new Idea(COUNT, steps.size(), 1));
         Idea external = null;
         for (int k = 0; k < steps.size(); k++) {
             Step st = steps.get(k);
@@ -216,12 +261,13 @@ public final class CausalEpisodes {
                 agent = entity(situations, st.triggering(), st.agent());
             }
             Idea ce = new Idea(EPISODE + "[" + (k + 1) + "]", describe(situations, st), 4, CATEGORY, 1.0, 0.5);
-            // Links so para Entities achadas: uma que sumiu por mais de tres Situations fica sem Link
+            // as partes na ordem da Figura 30: agente, paciente, affordance, Triggering e Terminal Situation
+            // (Links so para Entities achadas: uma que sumiu por mais de tres Situations fica sem Link)
             if (agent != null) {
-                ce.add(new Idea(AGENT, agent, 2));
+                ce.getL().add(new Idea(AGENT, agent, 2));
             }
             if (patient != null) {
-                ce.add(new Idea(PATIENT, patient, 2));
+                ce.getL().add(new Idea(PATIENT, patient, 2));
                 Idea habit;
                 if (Collide.NAME.equals(st.affordance())) {
                     habit = Affordances.collide(patient, model, agent == external ? null : agent);
@@ -230,22 +276,26 @@ public final class CausalEpisodes {
                 } else {
                     habit = Affordances.move(patient, model);
                 }
-                ce.add(habit);
+                ce.getL().add(habit);
             }
             Idea triggering = new Idea(TRIGGERING, trig, 2, INTERVENTION, 1.0, 0.5);
             triggering.add(new Idea(KIND, st.kind(), 1));
-            ce.add(triggering);
+            ce.getL().add(triggering);
             if (!st.open()) {
-                ce.add(new Idea(TERMINAL, situations.get(st.terminal()), 2));
+                ce.getL().add(new Idea(TERMINAL, situations.get(st.terminal()), 2));
                 Idea participant = st.participant() == null ? null : entity(situations, st.terminal(), st.participant());
                 if (participant != null) {
-                    ce.add(new Idea(PARTICIPANT, participant, 2));
+                    ce.getL().add(new Idea(PARTICIPANT, participant, 2));
                 }
             }
-            root.add(ce);
+            root.getL().add(ce);
         }
+        root.getL().add(new Idea(COUNT, steps.size(), 1));
+        root.getL().add(new Idea(CameraSensorCodelet.INDEX, Episode.index(situations.get(situations.size() - 1)), 1));
+        root.getL().add(new Idea(SITUATION, situations.get(situations.size() - 1), 2));
         return root;
     }
+
 
     /** Resumo em texto: "external -> stick.Move (interval), 15-30"; em curso, "38-...". */
     public static String describe(List<Idea> situations, Step st) {

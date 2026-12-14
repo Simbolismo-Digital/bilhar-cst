@@ -100,6 +100,8 @@ A gravação continua depois da borda: B volta e para. Esse trecho é o sexto ep
 - Dada só a situação inicial, mais as Entities e affordances descobertas, rodar o modelo para frente e prever a sequência de Causal Episodes e a situação final.
 - Testar uma intervenção diferente (tacada mais fraca ou mais forte, ou B em outra posição: `./run gravar --speed`, `--distance`, `--angle`) e comparar a previsão com o que o simulador realmente produz.
 
+- Revisão do Rei: jogadas aleatórias e um jeito fácil de conferir previsão contra realidade. `./run abwm` roda os episódios: o primeiro é sempre a jogada padrão; cada clique em "novo episódio" sorteia uma jogada, prevê e compara; os episódios se acumulam e qualquer um pode ser selecionado para revisão.
+
 **Pronto quando:** existe um relatório com o erro de previsão nos dois casos.
 
 ---

@@ -82,12 +82,12 @@ public final class Move implements Habit {
         return entity;
     }
 
-    static String state(Idea entity) {
+    public static String state(Idea entity) {
         Idea s = entity.get(STATE);
         return s == null ? REST : (String) s.getValue();
     }
 
-    static void setState(Idea entity, String state) {
+    public static void setState(Idea entity, String state) {
         Idea s = entity.get(STATE);
         if (s == null) {
             entity.add(new Idea(STATE, state, 1));
@@ -105,7 +105,7 @@ public final class Move implements Habit {
         }
     }
 
-    static void setVelocity(Idea entity, double vx, double vy) {
+    public static void setVelocity(Idea entity, double vx, double vy) {
         Idea v = entity.get(Episode.VELOCITY);
         if (v == null) {
             v = new Idea(Episode.VELOCITY, "", 1);
