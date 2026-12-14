@@ -10,6 +10,15 @@ application {
     applicationDefaultJvmArgs = ['-Xmx2g']
 }
 
+// Depuracao da percepcao (F4): ./run perceive, ou ./gradlew perceive --args="--no-window"
+tasks.register('perceive', JavaExec) {
+    group = 'application'
+    description = 'Uma rodada da gravacao com sensor e percepcao; mostra as Entities de cada frame'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.PerceiveDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
 group = 'br.unicamp.abwm'
 version = '0.1.0-SNAPSHOT'
 

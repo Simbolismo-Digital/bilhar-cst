@@ -14,10 +14,11 @@ class SensorDebugTest {
     @Test
     void resumoSemFramesNaoQuebraEExplicaOProvavelMotivo() {
         Recording rec = Recording.load(Path.of("src/test/resources/recordings/padrao"));
-        List<String> lines = SensorDebug.summary(List.of(), rec, new CameraSensorCodelet(rec), 1234);
+        SensorDebug debug = new SensorDebug();
+        List<String> lines = debug.summary(List.of(), rec, new CameraSensorCodelet(rec), 1234);
         String text = String.join("\n", lines);
         assertTrue(text.contains("frames recebidos: 0 de " + rec.frames()), text);
         assertTrue(text.contains("ligacoes"), text);
-        assertTrue(SensorDebug.table(List.of()).startsWith("   #"), "tabela vazia so com o cabecalho");
+        assertTrue(debug.table(List.of()).startsWith("   #"), "tabela vazia so com o cabecalho");
     }
 }

@@ -7,6 +7,8 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.lang.reflect.Array;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -17,7 +19,9 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTree;
+import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableColumn;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
@@ -45,8 +49,10 @@ public final class IdeaView extends JPanel {
     static final String[] SCOPE_NAMES = {"possibilidade", "existente", "lei"};
 
     private final JTree tree;
+    private final JTable table;
     private final DefaultTableModel fields;
     private final JLabel title;
+    private final JSplitPane split;
 
     /** Um no da arvore: a Idea e se ela ja apareceu antes no caminho (laco). */
     record Node(Idea idea, boolean repeated) {
@@ -87,14 +93,19 @@ public final class IdeaView extends JPanel {
                 return false;
             }
         };
-        JTable table = new JTable(fields);
+        table = new JTable(fields);
         table.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
-        table.getColumnModel().getColumn(0).setMinWidth(120);
-        table.getColumnModel().getColumn(0).setMaxWidth(140);
+        // Largura das colunas pelo conteudo (ver fitColumns); com AUTO_RESIZE o valor era cortado.
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(tree), new JScrollPane(table));
+        split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(tree), new JScrollPane(table));
         split.setResizeWeight(0.55);
+        split.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                fit();
+            }
+        });
         add(title, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         setPreferredSize(new Dimension(700, 260));
@@ -110,6 +121,44 @@ public final class IdeaView extends JPanel {
         }
         tree.setSelectionPath(new TreePath(root.getPath()));
         showFields(idea);
+        fit();
+    }
+
+    /**
+     * Ajusta a janela ao texto: o divisor vai para a largura da linha mais
+     * longa da arvore (ate 70% do painel), e cada coluna da tabela fica com a
+     * largura do seu conteudo mais longo, a de valor esticada ate o fim.
+     */
+    private void fit() {
+        SwingUtilities.invokeLater(() -> {
+            int treeWidth = tree.getPreferredSize().width + 28;
+            int total = split.getWidth();
+            if (total > 0) {
+                split.setDividerLocation(Math.min(treeWidth, (int) (total * 0.7)));
+            }
+            fitColumns();
+        });
+    }
+
+    private void fitColumns() {
+        int sum = 0;
+        for (int c = 0; c < table.getColumnCount(); c++) {
+            TableColumn column = table.getColumnModel().getColumn(c);
+            Component header = table.getTableHeader().getDefaultRenderer()
+                .getTableCellRendererComponent(table, column.getHeaderValue(), false, false, 0, c);
+            int width = header.getPreferredSize().width + 12;
+            for (int r = 0; r < table.getRowCount(); r++) {
+                Component cell = table.prepareRenderer(table.getCellRenderer(r, c), r, c);
+                width = Math.max(width, cell.getPreferredSize().width + 12);
+            }
+            column.setPreferredWidth(width);
+            sum += width;
+        }
+        Component viewport = table.getParent();
+        if (viewport != null && table.getColumnCount() > 0 && viewport.getWidth() > sum) {
+            TableColumn last = table.getColumnModel().getColumn(table.getColumnCount() - 1);
+            last.setPreferredWidth(last.getPreferredWidth() + viewport.getWidth() - sum);
+        }
     }
 
     private static DefaultMutableTreeNode build(Idea idea, Set<Idea> path) {
@@ -145,6 +194,7 @@ public final class IdeaView extends JPanel {
             fields.addRow(new Object[] {"pixel central", String.format("(%d,%d) = #%06X  R=%d G=%d B=%d",
                 m[0].length / 2, m.length / 2, c & 0xFFFFFF, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF)});
         }
+        fitColumns();
     }
 
     static String typeName(int type) {
@@ -173,6 +223,6 @@ public final class IdeaView extends JPanel {
             return String.format("%.4f", d);
         }
         String s = String.valueOf(v);
-        return s.length() > 60 ? s.substring(0, 57) + "..." : s;
+        return s.length() > 200 ? s.substring(0, 197) + "..." : s;
     }
 }

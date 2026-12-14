@@ -8,7 +8,7 @@ Referência: CST no commit `d1b727fa3b1830bd85add417956fcd091f53ebdd`. Caminhos 
 
 ```
 javac -d /tmp/repro -cp cst-1.6.1.jar docs/bugs-cst/*.java
-java -cp /tmp/repro:cst-1.6.1.jar:<logback e slf4j> ReproTimer   # idem ReproHabit, ReproComparator, ReproStatic
+java -cp /tmp/repro:cst-1.6.1.jar:<logback e slf4j> ReproTimer   # idem ReproHabit, ReproComparator, ReproStatic, ReproPrint, ReproIds
 ```
 
 Todas foram executadas com o jar publicado na F0 e o resultado está transcrito em cada registro.
@@ -43,6 +43,20 @@ Todas foram executadas com o jar publicado na F0 e o resultado está transcrito 
 - **Reprodução:** `ReproStatic`. Com uma thread a saída é `- frame: 1 / - entity: / - index: 0 / ...`. Com 4 threads e 80000 chamadas, 13163 saíram erradas, a mais comum `- entity:  #` sem o filho `- index: 0`.
 - **Impacto:** a suspeita estava anotada em `NOTAS_API.md`, seção 1.10. Até a F3 só o depurador chama `toStringFull`, numa única thread de análise, e o sensor não usa esse estado; não há efeito. A partir da F4, codelets de percepção ou de episódio que chamem `toStringFull`, `equals` ou `equivalent` em paralelo terão saídas e comparações erradas.
 
+### E. [F4] `toStringFull()` trata irmãos que imprimem igual como laço e esconde os filhos deles
+
+- **Onde:** `representation/idea/Idea.java:426-430`. Para detectar laços, `toStringFull` guarda o texto impresso de cada nó (`toStringPlus`, nome e valor) numa lista e, ao encontrar um filho cujo texto já está na lista, imprime-o com ` #` e não desce nos filhos. A comparação é pelo texto, não pela Idea: dois nós diferentes com o mesmo nome e valor contam como o mesmo. Com `toStringFull(true)` o id entra no texto e a saída fica correta.
+- **Sintoma:** numa Idea com várias Entities, cada uma com `position` (valor vazio) e filhos `x` e `y`, só a primeira `position` é expandida; as outras saem como `- position:  #`, sem `x` nem `y`.
+- **Reprodução:** `ReproPrint`. Com `toStringFull()`: `e0` mostra `position` com `x` e `y`; `e1` mostra `- position:  #`. Com `toStringFull(true)`: as duas expandidas.
+- **Impacto:** na F4 a Idea `entities` tem quatro Entities com `position` e `box`; o teste de legibilidade e o depurador usam `toStringFull(true)`. Vale para qualquer estrutura com irmãos de mesmo nome (Situations de um Episode na F5).
+
+### F. [F4] Ids de `Idea` se repetem quando Ideas são criadas em threads paralelas
+
+- **Onde:** `representation/idea/Idea.java:88-90`: `genId()` faz `lastId++` num campo estático, sem sincronização; todo construtor chama `genId()` (linha 174).
+- **Sintoma:** Ideas criadas ao mesmo tempo por threads diferentes (codelets com `Timer` próprio, por exemplo) recebem o mesmo id.
+- **Reprodução:** `ReproIds`. Saída: `800000 Ideas em 4 threads: 248974 ids repetidos`.
+- **Impacto:** nenhum até a F4: todas as Ideas nascem na thread do sensor (sensor e percepção em publish/subscribe). A partir da F5, qualquer codelet em laço próprio criando Ideas em paralelo gera ids duplicados, e `toStringFull(true)` e a `IdeaView` passam a confundir nós. Contorno: criar Ideas numa única thread, ou sincronizar a criação no projeto.
+
 ## Comportamentos que não são bugs, mas pegam
 
 - **`timeStep` é atraso a partir do fim do ciclo, não período.** `Codelet.java:957-958` agenda o próximo ciclo `timeStep` ms depois de terminar o atual; o tempo do `proc()` se soma ao período. O `CameraSensorCodelet` compensa recalculando o `timeStep` a cada ciclo (decisão `[F3]` da cadência).
@@ -51,4 +65,4 @@ Todas foram executadas com o jar publicado na F0 e o resultado está transcrito 
 
 ## Situação
 
-Os quatro bugs foram registrados durante a F3, que já está entregue; nenhum muda o resultado dela. Pela regra da squad, o trabalho para aqui até decisão do Rei. As opções são levar ao Gudwin com as reproduções, contornar no projeto onde for preciso, ou as duas coisas. A F4 é a primeira fase exposta aos bugs B e D.
+Os bugs A a D foram registrados durante a F3, e E e F durante a F4. O Rei mandou seguir para a F4 sem decisão sobre eles; a F4 contorna o que a alcança: o habit de percepção nunca sai da memória (B), nenhum codelet chama `toStringFull`, `equals` ou `equivalent` (D), a impressão usa `toStringFull(true)` (E) e todas as Ideas nascem na thread do sensor (F). As opções continuam: levar ao Gudwin com as reproduções, contornar onde for preciso, ou as duas coisas.

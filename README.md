@@ -26,6 +26,8 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 | `bilhar-cst/.../bilhar/world/` | F2, lado Java: `Recording` (em `src/main`) entrega cada frame como `int[][]` RGB com o instante; `GroundTruth` (em `src/test`) lê a verdade de campo, fora do alcance do código de produção. |
 | `bilhar-cst/src/test/resources/recordings/padrao/` | A gravação padrão: 125 frames JPEG 960 x 600 a 30 fps, `meta.json` e `truth.json`. |
 | `bilhar-cst/.../bilhar/sensor/` | F3: `CameraSensorCodelet`, codelet do CST que publica cada frame da gravação na memória `CAMERA` como uma `Idea` (imagem como valor, `index` e `t` como filhos), na cadência da câmera. |
+| `bilhar-cst/.../bilhar/` (raiz) | Depuradores: `DebugRun` (base: rodada na Mind, janela, tabela, resumo), `SensorDebug` (`./run sensor`), `PerceiveDebug` (`./run perceive`) e `IdeaView`, a árvore Swing que mostra uma `Idea` com os campos do nó selecionado. |
+| `bilhar-cst/.../bilhar/perception/` | F4: `PerceptionHabit` (Habit executado por `HabitExecutionerCodelet`) e `Perception` (classes de cor, componentes conectados, Entities com posição, cor, tamanho e identidade estável) publicando a Idea `entities` na memória `ENTITIES`. |
 
 ## Como rodar
 
@@ -34,6 +36,7 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 ./run bilhar --speed 1.5 --angle 40
 ./run gravar              # regenera a gravação padrão (frames + verdade de campo)
 ./run sensor              # uma rodada na Mind do CST: o sensor publica cada frame em CAMERA; janela com o frame e, ao final, resumo de todos os frames
+./run perceive            # uma rodada com sensor e percepcao (F4): Entities desenhadas sobre o frame e a Idea de ENTITIES
 ./run test                # testes do bilhar-cst sobre a gravação
 ./run setup               # so prepara o ambiente
 ```
@@ -47,8 +50,8 @@ No container do agente, `source /workspace/tools/env.sh` substitui o `setup` par
 - [x] F0: ambiente (aprovada no Gate 0)
 - [x] F1: reconhecimento da API, sem código (aprovada no Gate 0)
 - [x] F2: mundo do bilhar, simulador 3D (aprovada no Gate 0)
-- [x] F3: sensor → Characteristics (aguarda Gate 0)
-- [ ] F4: Characteristics → Entities
+- [x] F3: sensor → Characteristics (aprovada no Gate 0)
+- [x] F4: Characteristics → Entities (aguarda Gate 0)
 - [ ] F5: Observational Episode
 - [ ] F6: affordances Move e Collide como Habits
 - [ ] F7: do observado ao causal
