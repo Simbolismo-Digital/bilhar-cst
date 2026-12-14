@@ -8,6 +8,9 @@
 #   ./run gravar [--fps n] [--width px] [--height px] [--camera m] [opcoes da tacada]
 #                simula, renderiza e grava frames + verdade de campo em
 #                bilhar-cst/src/test/resources/recordings/padrao
+#   ./run sensor [--no-window]
+#                uma rodada da gravacao numa Mind do CST: o sensor publica
+#                cada frame na memoria CAMERA e uma janela mostra o que chega
 #   ./run test   testes do bilhar-cst
 #   ./run setup  so prepara o ambiente
 set -euo pipefail
@@ -31,7 +34,7 @@ log() { printf '[run] %s\n' "$*" >&2; }
 die() { log "erro: $*"; exit 1; }
 
 usage() {
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -124,6 +127,15 @@ case "$cmd" in
     setup_sim
     cd "$ROOT/sim"
     exec uv run -q bilhar-sim record --out "$RECORDING" "$@"
+    ;;
+  sensor)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" run --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" run
     ;;
   test)
     setup_java

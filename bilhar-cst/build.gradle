@@ -1,5 +1,13 @@
 plugins {
     id 'java'
+    id 'application'
+}
+
+application {
+    // Depuracao do sensor (F3): ./run sensor, ou ./gradlew run --args="--no-window"
+    mainClass = 'br.unicamp.abwm.bilhar.SensorDebug'
+    // A janela guarda os 125 frames recebidos (uns 290 MB) para a tabela de resumo.
+    applicationDefaultJvmArgs = ['-Xmx2g']
 }
 
 group = 'br.unicamp.abwm'

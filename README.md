@@ -25,6 +25,7 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 | `bilhar-cst/` | Projeto Gradle separado do CST. Depende de `com.github.CST-Group:cst` via `mavenLocal()`. |
 | `bilhar-cst/.../bilhar/world/` | F2, lado Java: `Recording` (em `src/main`) entrega cada frame como `int[][]` RGB com o instante; `GroundTruth` (em `src/test`) lê a verdade de campo, fora do alcance do código de produção. |
 | `bilhar-cst/src/test/resources/recordings/padrao/` | A gravação padrão: 125 frames JPEG 960 x 600 a 30 fps, `meta.json` e `truth.json`. |
+| `bilhar-cst/.../bilhar/sensor/` | F3: `CameraSensorCodelet`, codelet do CST que publica cada frame da gravação na memória `CAMERA` como uma `Idea` (imagem como valor, `index` e `t` como filhos), na cadência da câmera. |
 
 ## Como rodar
 
@@ -32,6 +33,7 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 ./run bilhar              # simula a tacada e abre o visualizador 3D do pooltool
 ./run bilhar --speed 1.5 --angle 40
 ./run gravar              # regenera a gravação padrão (frames + verdade de campo)
+./run sensor              # uma rodada na Mind do CST: o sensor publica cada frame em CAMERA; janela com o frame e, ao final, resumo de todos os frames
 ./run test                # testes do bilhar-cst sobre a gravação
 ./run setup               # so prepara o ambiente
 ```
@@ -44,8 +46,8 @@ No container do agente, `source /workspace/tools/env.sh` substitui o `setup` par
 
 - [x] F0: ambiente (aprovada no Gate 0)
 - [x] F1: reconhecimento da API, sem código (aprovada no Gate 0)
-- [x] F2: mundo do bilhar, simulador 3D (aguarda Gate 0)
-- [ ] F3: sensor → Characteristics
+- [x] F2: mundo do bilhar, simulador 3D (aprovada no Gate 0)
+- [x] F3: sensor → Characteristics (aguarda Gate 0)
 - [ ] F4: Characteristics → Entities
 - [ ] F5: Observational Episode
 - [ ] F6: affordances Move e Collide como Habits
