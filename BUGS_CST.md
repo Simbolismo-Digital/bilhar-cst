@@ -2,10 +2,53 @@
 
 Regra da squad: o núcleo do CST (`br.unicamp.cst.*`) não é alterado. Um bug encontrado é registrado aqui, com arquivo, linha e como reproduzir, e o trabalho para até decisão do Rei.
 
-Formato: `[fase] arquivo:linha. Sintoma. Como reproduzir. Impacto na fase.`
+Formato: `[fase] arquivo:linha. Sintoma. Como reproduzir. Impacto.`
+
+Referência: CST no commit `d1b727fa3b1830bd85add417956fcd091f53ebdd`. Caminhos relativos a `src/main/java/br/unicamp/cst/`. As reproduções estão em `docs/bugs-cst/`, cada uma um `main` que só depende do jar do CST:
+
+```
+javac -d /tmp/repro -cp cst-1.6.1.jar docs/bugs-cst/*.java
+java -cp /tmp/repro:cst-1.6.1.jar:<logback e slf4j> ReproTimer   # idem ReproHabit, ReproComparator, ReproStatic
+```
+
+Todas foram executadas com o jar publicado na F0 e o resultado está transcrito em cada registro.
 
 ## Registros
 
-Nenhum até agora (F0).
+### A. [F3] A JVM não termina depois de `Mind.shutDown()`
 
-Observação que não é bug de código, só de release: `build.gradle` do CST declara `version = '1.6.1'` no commit marcado com a tag `1.6.2`. Registrado em `F0_AMBIENTE.md` e `DECISOES.md`.
+- **Onde:** `core/entities/Codelet.java:134` cria um `java.util.Timer` no construtor de cada `Codelet`; o `Timer` sobe na hora uma thread que não é daemon. `Codelet.stop()` (`Codelet.java:184-189`) só faz `setLoop(false)` e nunca chama `timer.cancel()`. `CodeRack.shutDown()` (`core/entities/CodeRack.java:135-141`) chama `stop()` de cada codelet e esvazia a lista.
+- **Sintoma:** depois de `mind.shutDown()` as threads `Timer-N` continuam vivas e a JVM não sai. Isso vale até para um codelet que nunca foi inserido nem iniciado, e para codelets publish/subscribe, que não usam o `Timer`.
+- **Reprodução:** `ReproTimer`. Saída: `threads Timer nao-daemon vivas apos shutDown: 2 (2 codelets criados, 1 nunca iniciado)`; o `main` termina e a JVM só sai morta pelo `timeout` (código 124).
+- **Impacto:** em F3, o `./run sensor` em modo console precisava de `System.exit(0)` no fim (`SensorDebug.java`, comentário no final do `main`); a primeira versão ficou parada depois de imprimir tudo. Os testes JUnit não são afetados porque o Gradle encerra a JVM de teste. Qualquer aplicação que crie e desligue uma `Mind` sem `System.exit` fica presa.
+
+### B. [F3] `HabitExecutionerCodelet` continua executando um Habit que já saiu da memória
+
+- **Onde:** `representation/idea/HabitExecutionerCodelet.java:45` (campo `h`) e `accessMemoryObjects()` (linhas 58-80): `h` só é atribuído quando um Habit é encontrado (linha 66) e nunca é zerado. `proc()` executa `h` se não for nulo (linhas 89-91).
+- **Sintoma:** se a memória `<nome>Habits` deixa de conter um Habit (passa a conter outra Idea, ou um container sem o habit), o codelet segue executando o último Habit que viu.
+- **Reprodução:** `ReproHabit`. Saída: `com o habit na memoria: execucoes=1` e, depois de trocar o conteúdo da memória por uma Idea sem Habit e rodar dois ciclos, `execucoes=3 (esperado 1)`.
+- **Impacto:** nenhum até a F3 (o sensor não usa `HabitExecutionerCodelet`). A partir da F4, um Habit de percepção retirado ou trocado na memória continuaria ativo.
+
+### C. [F3] `IdeaComparator` viola o contrato de `Comparator` para nomes com índice
+
+- **Onde:** `representation/idea/IdeaComparator.java:58-61`: quando os dois nomes têm índice entre colchetes, devolve `1` se o primeiro índice é maior e `-1` em qualquer outro caso, inclusive índices iguais. `Idea.add` ordena os filhos com esse comparador a cada inserção (`representation/idea/Idea.java:355-357`, `sort()` em 920-921).
+- **Sintoma:** `compare(x[0], y[0]) = -1` e `compare(y[0], x[0]) = -1`; até `compare(x[0], x[0]) = -1`. Com índices repetidos, `Collections.sort` pode lançar `IllegalArgumentException: Comparison method violates its general contract!`, e a ordem entre filhos de mesmo índice depende da ordem de inserção.
+- **Reprodução:** `ReproComparator`. Saída: as três comparações acima; `Collections.sort` de 64 Ideas com índices de 0 a 7 falhou em 504 de 2000 listas. Pelo caminho normal (`Idea.add` um filho por vez) não houve falha em 300 tentativas: a lista já está quase ordenada a cada inserção. O risco aparece em `Idea.sort()` sobre uma lista montada com `setL`.
+- **Impacto:** nenhum até a F3. Na F5, as Situations nomeadas `situation[i]` têm índices distintos e não são afetadas; nomes com índice repetido (por exemplo `position[0]` em Entities diferentes sob o mesmo pai) devem ser evitados.
+
+### D. [F1, confirmado na F3] `toStringFull` de Ideas diferentes em threads paralelas sai errado
+
+- **Onde:** `representation/idea/Idea.java:63`: a lista usada para detectar laços, `listtoavoidloops`, é um campo estático. `toStringFull(boolean)` chama `reset()` (linha 393), que troca a lista para todo o processo (linhas 364-365), e depois consulta e preenche essa lista (linhas 426-430). `equals`, `equivalent` e `addObject` também chamam `reset()`.
+- **Sintoma:** duas threads imprimindo Ideas diferentes se atrapalham: uma vê na lista as entradas da outra e marca como laço (` #`) um nó que não é laço, sem expandir os filhos.
+- **Reprodução:** `ReproStatic`. Com uma thread a saída é `- frame: 1 / - entity: / - index: 0 / ...`. Com 4 threads e 80000 chamadas, 13163 saíram erradas, a mais comum `- entity:  #` sem o filho `- index: 0`.
+- **Impacto:** a suspeita estava anotada em `NOTAS_API.md`, seção 1.10. Até a F3 só o depurador chama `toStringFull`, numa única thread de análise, e o sensor não usa esse estado; não há efeito. A partir da F4, codelets de percepção ou de episódio que chamem `toStringFull`, `equals` ou `equivalent` em paralelo terão saídas e comparações erradas.
+
+## Comportamentos que não são bugs, mas pegam
+
+- **`timeStep` é atraso a partir do fim do ciclo, não período.** `Codelet.java:957-958` agenda o próximo ciclo `timeStep` ms depois de terminar o atual; o tempo do `proc()` se soma ao período. O `CameraSensorCodelet` compensa recalculando o `timeStep` a cada ciclo (decisão `[F3]` da cadência).
+- **Observadores rodam na thread de quem escreve.** `MemoryObject.setI` chama `notifyCodelet()` de cada observador de forma síncrona (`core/entities/MemoryObject.java:115-129`): o trabalho do observador atrasa quem escreveu. O `./run sensor` contorna com uma fila (decisão `[F3]` do depurador).
+- **Rótulo de versão.** `build.gradle` do CST declara `version = '1.6.1'` no commit marcado com a tag `1.6.2`. Registrado em `F0_AMBIENTE.md` e `DECISOES.md`.
+
+## Situação
+
+Os quatro bugs foram registrados durante a F3, que já está entregue; nenhum muda o resultado dela. Pela regra da squad, o trabalho para aqui até decisão do Rei. As opções são levar ao Gudwin com as reproduções, contornar no projeto onde for preciso, ou as duas coisas. A F4 é a primeira fase exposta aos bugs B e D.

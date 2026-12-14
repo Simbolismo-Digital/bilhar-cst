@@ -15,7 +15,7 @@ O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedoc
 | `F0_AMBIENTE.md` | Registro da F0: commit do CST, versões, resultado do build. |
 | `NOTAS_API.md` | F1: a API do CST que será usada (Idea, Category, Habit, EntityCategory, HabitExecutionerCodelet, codelets e memórias), com arquivo e linha. |
 | `DECISOES.md` | Decisões que o artigo e o plano não cobrem. |
-| `BUGS_CST.md` | Bugs encontrados no núcleo do CST (não corrigidos, por regra). |
+| `BUGS_CST.md` | Bugs encontrados no núcleo do CST (não corrigidos, por regra), com as reproduções em `docs/bugs-cst/`. |
 
 ## Código
 
