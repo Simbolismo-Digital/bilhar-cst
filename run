@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Ponto de entrada do projeto. Instala o asdf se preciso, instala as
+# ferramentas de .tool-versions (java, uv), prepara o simulador Python,
+# publica o CST no Maven local e roda.
+#
+#   ./run bilhar [--speed m/s] [--distance m] [--angle graus] [--backspin b]
+#                simula a tacada e abre o visualizador 3D do pooltool
+#   ./run gravar [--fps n] [--width px] [--height px] [--camera m] [opcoes da tacada]
+#                simula, renderiza e grava frames + verdade de campo em
+#                bilhar-cst/src/test/resources/recordings/padrao
+#   ./run test   testes do bilhar-cst
+#   ./run setup  so prepara o ambiente
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ASDF_VERSION="v0.20.2"
+CST_REPO="https://github.com/CST-Group/cst.git"
+CST_COMMIT="d1b727fa3b1830bd85add417956fcd091f53ebdd"
+CST_VERSION="1.6.1"
+RECORDING="$ROOT/bilhar-cst/src/test/resources/recordings/padrao"
+
+export ASDF_DATA_DIR="${ASDF_DATA_DIR:-$HOME/.asdf}"
+export PATH="$ASDF_DATA_DIR/bin:$ASDF_DATA_DIR/shims:$PATH"
+M2_REPO="${M2_REPO:-$HOME/.m2/repository}"
+# Explicito porque, sem entrada em /etc/passwd para o uid, a JVM resolve
+# user.home como "?" e o Gradle criaria um diretorio "?" no projeto.
+export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+GRADLE_FLAGS=(--console=plain -q "-Dmaven.repo.local=$M2_REPO")
+
+log() { printf '[run] %s\n' "$*" >&2; }
+die() { log "erro: $*"; exit 1; }
+
+usage() {
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+}
+
+ensure_asdf() {
+  if command -v asdf >/dev/null 2>&1; then
+    return
+  fi
+  local os arch
+  case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    *) die "sistema nao suportado: $(uname -s)" ;;
+  esac
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    arm64|aarch64) arch=arm64 ;;
+    *) die "arquitetura nao suportada: $(uname -m)" ;;
+  esac
+  local url="https://github.com/asdf-vm/asdf/releases/download/${ASDF_VERSION}/asdf-${ASDF_VERSION}-${os}-${arch}.tar.gz"
+  log "instalando asdf ${ASDF_VERSION} em $ASDF_DATA_DIR/bin"
+  mkdir -p "$ASDF_DATA_DIR/bin"
+  curl -fsSL "$url" | tar xz -C "$ASDF_DATA_DIR/bin"
+  command -v asdf >/dev/null 2>&1 || die "asdf nao ficou no PATH"
+}
+
+ensure_tools() {
+  cd "$ROOT"
+  while read -r plugin _version; do
+    [[ -z "$plugin" || "$plugin" == \#* ]] && continue
+    if ! asdf plugin list 2>/dev/null | grep -qx "$plugin"; then
+      log "adicionando plugin asdf: $plugin"
+      asdf plugin add "$plugin"
+    fi
+  done < .tool-versions
+  log "asdf install (.tool-versions)"
+  asdf install
+  JAVA_HOME="$(asdf where java)"
+  export JAVA_HOME
+  export PATH="$JAVA_HOME/bin:$PATH"
+  log "java: $("$JAVA_HOME/bin/java" -version 2>&1 | head -1)"
+  log "uv: $(uv --version)"
+}
+
+ensure_sim() {
+  # uv baixa o Python de sim/.python-version e instala o pooltool (com o
+  # build de desenvolvimento do Panda3D, do archive do projeto) em sim/.venv.
+  log "uv sync (simulador)"
+  (cd "$ROOT/sim" && uv sync -q)
+}
+
+ensure_cst() {
+  local jar="$M2_REPO/com/github/CST-Group/cst/$CST_VERSION/cst-$CST_VERSION.jar"
+  if [[ -f "$jar" ]]; then
+    return
+  fi
+  local dir="$ROOT/.cache/cst"
+  if [[ ! -d "$dir/.git" ]]; then
+    log "clonando CST em $dir"
+    mkdir -p "$ROOT/.cache"
+    git clone -q "$CST_REPO" "$dir"
+  fi
+  git -C "$dir" fetch -q origin
+  git -C "$dir" checkout -q "$CST_COMMIT"
+  log "publicando CST $CST_COMMIT no Maven local ($M2_REPO), leva uns minutos"
+  (cd "$dir" && ./gradlew "${GRADLE_FLAGS[@]}" -x test publishToMavenLocal)
+  [[ -f "$jar" ]] || die "CST nao apareceu em $jar"
+}
+
+setup_java() {
+  ensure_asdf
+  ensure_tools
+  ensure_cst
+}
+
+setup_sim() {
+  ensure_asdf
+  ensure_tools
+  ensure_sim
+}
+
+cmd="${1:-}"
+[[ -n "$cmd" ]] && shift
+case "$cmd" in
+  bilhar)
+    setup_sim
+    cd "$ROOT/sim"
+    exec uv run -q bilhar-sim view "$@"
+    ;;
+  gravar)
+    setup_sim
+    cd "$ROOT/sim"
+    exec uv run -q bilhar-sim record --out "$RECORDING" "$@"
+    ;;
+  test)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    exec ./gradlew "${GRADLE_FLAGS[@]}" test
+    ;;
+  setup)
+    setup_java
+    ensure_sim
+    log "ambiente pronto"
+    ;;
+  *)
+    usage
+    ;;
+esac

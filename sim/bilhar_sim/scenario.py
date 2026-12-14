@@ -1,0 +1,75 @@
+"""A cena do artigo: taco -> bola A (vermelha) -> bola B (branca) -> borda."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+import pooltool as pt
+from pooltool.objects.table.collection import TableName, prebuilt_specs
+
+BALL_A = "red"
+BALL_B = "white"
+CUE_STICK = "cue_stick"
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """Parametros da tacada e da fisica.
+
+    A bola A fica em (x0, y0) na mesa, em metros; a bola B a uma distancia
+    ``distance`` de A, na direcao ``angle_deg`` medida a partir do eixo
+    longo da mesa. O taco bate em A na direcao de B. Os valores padrao foram
+    escolhidos para que A pare ao bater em B (tacada "stun", com leve efeito
+    para tras, ``b < 0``) e B bata numa unica tabela e pare logo depois.
+    """
+
+    table: str = TableName.CAROM_TOURNAMENT.value
+    x0: float = 0.5
+    y0: float = 0.7
+    distance: float = 0.4
+    angle_deg: float = 50.0
+    speed: float = 1.2
+    """Velocidade do taco no impacto, em m/s (V0 do pooltool)."""
+    backspin: float = -0.3
+    """Altura do ponto de contato do taco na bola, em raios (b do pooltool)."""
+    rolling_friction: float = 0.02
+    """u_r do pooltool. O padrao do pooltool (0.01) deixa B rolando por varios segundos."""
+    stroke_length: float = 0.30
+    """Quanto o taco recua antes da tacada, em metros."""
+    stroke_seconds: float = 1.0
+    """Duracao do movimento do taco ate o impacto, em segundos."""
+    seed: int = 0
+    """Semente do numpy usada ao criar as bolas: o pooltool sorteia a orientacao
+    inicial de cada bola (a posicao das marcas na textura). Com a semente fixa
+    os frames saem identicos em qualquer maquina."""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def build_system(sc: Scenario) -> pt.System:
+    """Monta o sistema do pooltool para o cenario (sem simular)."""
+    table = pt.Table.from_table_specs(prebuilt_specs(TableName(sc.table)))
+    ballset = pt.objects.BallSet("billiard")
+    angle = np.deg2rad(sc.angle_deg)
+    np.random.seed(sc.seed)
+    ball_a = pt.Ball.create(BALL_A, xy=(sc.x0, sc.y0), ballset=ballset, u_r=sc.rolling_friction)
+    ball_b = pt.Ball.create(
+        BALL_B,
+        xy=(sc.x0 + sc.distance * np.sin(angle), sc.y0 + sc.distance * np.cos(angle)),
+        ballset=ballset,
+        u_r=sc.rolling_friction,
+    )
+    system = pt.System(table=table, cue=pt.Cue(cue_ball_id=BALL_A), balls=(ball_a, ball_b))
+    phi = pt.aim.at_ball(system, BALL_B, cut=0)
+    system.cue.set_state(V0=sc.speed, phi=phi, theta=0, a=0, b=sc.backspin)
+    return system
+
+
+def simulate(sc: Scenario) -> pt.System:
+    """Simula a tacada em 2D (bolas sempre no pano) e devolve o sistema com a historia."""
+    system = build_system(sc)
+    engine = pt.evolution.SimulationEngine(is_3d=False)
+    pt.simulate(system, engine=engine, inplace=True)
+    return system

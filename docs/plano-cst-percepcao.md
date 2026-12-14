@@ -39,27 +39,30 @@ A lista dos seis episódios na seção 6.3 diz que "a bola branca atinge a verme
 
 ## F2: Mundo do bilhar
 
-- Mesa 2D vista de cima, em grade de pixels, com quatro elementos: taco, bola A (vermelha), bola B (branca) e borda da mesa.
-- Física mínima e determinística: o taco avança e para ao tocar A; A recebe velocidade e rola; ao tocar B, A para e B recebe a velocidade; B rola até a borda e para.
-- O jogador humano fica fora da imagem. O primeiro movimento do taco é um impulso externo (decisão registrada em `DECISOES.md`).
-- Cada passo produz um frame (`int[][]`). O estado real fica à parte, como verdade de campo.
+Revisado pelo Rei em 2026-12-14: em vez de uma mesa 2D em grade de pixels, um simulador de bilhar real com imagem 3D e câmera.
 
-**Pronto quando:** um teste gera a sequência inteira e confere, pela verdade de campo, os cinco eventos da descrição detalhada, na ordem.
+- Simulador pooltool (física de bilhar realista) numa mesa de carambola, com quatro elementos: taco, bola A (vermelha), bola B (branca) e borda da mesa. Renderização 3D pelo Panda3D e uma câmera fixa acima da mesa.
+- A tacada: o taco avança e bate em A; A rola e bate em B, parando (tacada "stun"); B rola até a tabela, volta e para. A física é a do simulador, não uma regra escrita à mão.
+- O jogador humano fica fora da imagem. O movimento do taco antes do impacto é um impulso externo (decisão registrada em `DECISOES.md`).
+- Cada frame da câmera é uma imagem RGB, entregue ao lado Java como `int[][]`. O estado real (posições, velocidades, eventos do simulador, projeção em pixels) fica à parte, como verdade de campo, num JSON que só os testes leem.
+- A gravação padrão é versionada; `./run gravar` a regenera e `./run bilhar` abre o visualizador 3D.
+
+**Pronto quando:** um teste percorre a gravação inteira e confere, pela verdade de campo, os cinco eventos da descrição detalhada, na ordem.
 
 ## F3: Sensor → Characteristics
 
-- Um codelet "sensor" publica, a cada passo, uma `Idea` com o frame como valor (a matriz é o ícone, como diz o artigo) e o tempo `t`.
+- Um codelet "sensor" lê a gravação da câmera (`Recording`) e publica, a cada frame, uma `Idea` com a imagem RGB como valor (a matriz é o ícone, como diz o artigo) e o instante `t` do frame.
 
-**Pronto quando:** a memória sensorial tem uma Idea por passo, com valor e tempo corretos.
+**Pronto quando:** a memória sensorial tem uma Idea por frame, com imagem e instante iguais aos da gravação.
 
 ## F4: Characteristics → Entities
 
 - Um `Habit` de percepção, executado por `HabitExecutionerCodelet`:
-  - separa os pixels que não são fundo em componentes conectados;
-  - cria uma Entity por componente, com as Characteristics posição (centroide), cor e tamanho;
-  - mantém a identidade entre frames pelo vizinho mais próximo e pela cor, para que A continue sendo A mesmo depois de encostar em B.
+  - classifica os pixels da imagem por cor (pano azul, bola vermelha, bola branca, madeira clara do taco, madeira escura das tabelas) e separa os que não são pano em componentes conectados;
+  - cria uma Entity por componente, com as Characteristics posição (centroide em pixels), cor e tamanho;
+  - mantém a identidade entre frames pelo vizinho mais próximo e pela cor, para que A continue sendo A mesmo depois de encostar em B. O taco só existe nos frames antes do impacto.
 
-**Pronto quando:** em todos os frames aparecem exatamente quatro Entities (taco, A, B, borda), com identidade estável e erro de posição de no máximo 0,5 célula.
+**Pronto quando:** em todos os frames aparecem exatamente as Entities visíveis (A, B, borda, e o taco enquanto está na imagem), com identidade estável e erro de posição de no máximo 1 pixel em relação à projeção registrada na verdade de campo.
 
 **Para ficar claro:** nesta versão a regra de percepção é escrita à mão. É a linha de base; trocá-la por algo aprendido fica para depois.
 
@@ -68,13 +71,14 @@ A lista dos seis episódios na seção 6.3 diz que "a bola branca atinge a verme
 - Agregar as Situations num Observational Episode: situação inicial, situações intermediárias e situação final.
 - Derivar a velocidade de cada Entity pela diferença de posição entre situações.
 
-**Pronto quando:** o Episode cobre a sequência inteira, as quatro Entities estão referenciadas em todas as situações e a estrutura impressa por `toStringFull` (ou pelo Idea Editor, se a F1 confirmar que funciona) é legível.
+**Pronto quando:** o Episode cobre a gravação inteira, A, B e a borda estão referenciadas em todas as situações e o taco nas situações anteriores ao impacto, e a estrutura impressa por `toStringFull` (ou pelo Idea Editor, se a F1 confirmar que funciona) é legível.
 
 ## F6: Affordances como Habits
 
-- Implementar `Move` (muda a posição conforme a velocidade, enquanto ela for maior que zero) e `Collide` (transfere a velocidade do agente para o paciente e zera a do agente), como Habits que pertencem à Entity paciente, como define o artigo.
+- Implementar `Move` (muda a posição conforme a velocidade, enquanto ela for maior que zero; a física do simulador tem atrito, então a velocidade cai ao longo do movimento) e `Collide` (transfere a velocidade do agente para o paciente e zera a do agente, que é o que a tacada "stun" da gravação faz), como Habits que pertencem à Entity paciente, como define o artigo.
+- Os parâmetros dos Habits (desaceleração, o que acontece na tabela) são estimados da própria gravação, não copiados do simulador.
 
-**Pronto quando:** aplicar os Habits a partir da situação inicial reproduz, passo a passo, os mesmos estados da verdade de campo da F2.
+**Pronto quando:** aplicar os Habits a partir da situação inicial reproduz, frame a frame, as posições da verdade de campo da F2 dentro de uma tolerância registrada em `DECISOES.md`, e os instantes dos contatos com erro de no máximo dois frames.
 
 ## F7: Do observado ao causal (Figuras 29 a 31)
 
@@ -89,10 +93,12 @@ A lista dos seis episódios na seção 6.3 diz que "a bola branca atinge a verme
 4. A executa `Collide` de B;
 5. B executa o próprio `Move` até a borda.
 
+A gravação continua depois da borda: B volta e para. Esse trecho é o sexto episódio da Figura 29 e pode aparecer como um Causal Episode a mais, depois dos cinco; registrar como ele foi tratado em `DECISOES.md`.
+
 ## F8: Rumo ao ABWM: simular e prever
 
 - Dada só a situação inicial, mais as Entities e affordances descobertas, rodar o modelo para frente e prever a sequência de Causal Episodes e a situação final.
-- Testar uma intervenção diferente (impulso mais fraco ou mais forte, ou B em outra posição) e comparar a previsão com o que o mundo da F2 realmente produz.
+- Testar uma intervenção diferente (tacada mais fraca ou mais forte, ou B em outra posição: `./run gravar --speed`, `--distance`, `--angle`) e comparar a previsão com o que o simulador realmente produz.
 
 **Pronto quando:** existe um relatório com o erro de previsão nos dois casos.
 

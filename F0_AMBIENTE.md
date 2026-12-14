@@ -82,7 +82,7 @@ git checkout d1b727fa3b1830bd85add417956fcd091f53ebdd
 cd /work/bilhar-cst && ./gradlew --no-daemon test
 ```
 
-## Pendências para o Gate 0
+## Pendências levantadas no Gate 0, já resolvidas
 
-- Confirmar com o Gudwin a versão a consumir: a tag diz 1.6.2, o `build.gradle` publica 1.6.1.
-- O worktree em `/work` aponta para um `gitdir` do host que não está montado no container; `git` falha com "not a git repository". O commit da F0 precisa ser feito pelo host.
+- Versão a consumir: o Rei decidiu manter o artefato `1.6.1`, que é o que o `build.gradle` do CST publica nesse commit; a tag `1.6.2` aponta para o mesmo hash. Nada a confirmar.
+- O worktree em `/work` aponta para um `gitdir` do host que não está montado no container, então `git` não funciona aqui. Os commits são feitos pelo host, com a mensagem proposta no relatório de cada fase.

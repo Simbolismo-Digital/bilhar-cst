@@ -22,6 +22,8 @@ repositories {
 dependencies {
     // build.gradle do CST declara version = '1.6.1' mesmo no commit da tag 1.6.2.
     implementation 'com.github.CST-Group:cst:1.6.1'
+    // Leitura de meta.json e truth.json das gravacoes (ja vem pelo CST, fixado aqui de proposito).
+    implementation 'com.google.code.gson:gson:2.10.1'
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

@@ -1,12 +1,14 @@
 # ABWM: o caso do bilhar no CST
 
-Implementação em Java, sobre o CST (Cognitive Systems Toolkit), do exemplo do bilhar da seção 6.3 do artigo "Pursuing Human-level Machine Understanding" (Camargo, Sakabe, Costa, Colombini, Simões, Gudwin): dos frames de um sensor até os Causal Episodes e, depois, simulação e previsão com o Agent Based World Model (ABWM).
+Implementação em Java, sobre o CST (Cognitive Systems Toolkit), do exemplo do bilhar da seção 6.3 do artigo "Pursuing Human-level Machine Understanding" (Camargo, Sakabe, Costa, Colombini, Simões, Gudwin): dos frames de uma câmera até os Causal Episodes e, depois, simulação e previsão com o Agent Based World Model (ABWM).
+
+O mundo é um simulador de bilhar real, o [pooltool](https://pooltool.readthedocs.io), numa mesa de carambola, renderizado em 3D e filmado por uma câmera fixa acima da mesa.
 
 ## Documentos
 
 | Arquivo | Conteúdo |
 |---|---|
-| `docs/plano-cst-percepcao.md` | Plano de ação, fases F0 a F8 e critério de pronto de cada uma. Fonte da verdade. |
+| `docs/plano-cst-percepcao.md` | Plano de ação, fases F0 a F8 e critério de pronto de cada uma. Fonte da verdade (F2 revisada pelo Rei). |
 | `docs/squad-abwm.md` | Papéis, regras e gates da squad. |
 | `docs/artigo-pursuing-human-level-machine-understanding.pdf` | O artigo. Seções 5.2, 5.3, 6 e 6.3 (Figuras 26 a 32). |
 | `docs/reports/` | Relatório de entrega de cada fase para o Gate 0 (`F0-relatorio.md`, `F1-relatorio.md`, ...). |
@@ -19,22 +21,30 @@ Implementação em Java, sobre o CST (Cognitive Systems Toolkit), do exemplo do 
 
 | Pasta | Conteúdo |
 |---|---|
+| `sim/` | O mundo (Python, pooltool): `bilhar_sim.scenario` monta e simula a tacada, `render` filma com o taco animado, `truth` extrai a verdade de campo, `record` grava frames + JSON, `cli` expõe `bilhar-sim view` e `bilhar-sim record`. |
 | `bilhar-cst/` | Projeto Gradle separado do CST. Depende de `com.github.CST-Group:cst` via `mavenLocal()`. |
+| `bilhar-cst/.../bilhar/world/` | F2, lado Java: `Recording` (em `src/main`) entrega cada frame como `int[][]` RGB com o instante; `GroundTruth` (em `src/test`) lê a verdade de campo, fora do alcance do código de produção. |
+| `bilhar-cst/src/test/resources/recordings/padrao/` | A gravação padrão: 125 frames JPEG 960 x 600 a 30 fps, `meta.json` e `truth.json`. |
 
-## Ambiente
+## Como rodar
 
 ```
-source /workspace/tools/env.sh
-cd bilhar-cst && ./gradlew --no-daemon test
+./run bilhar              # simula a tacada e abre o visualizador 3D do pooltool
+./run bilhar --speed 1.5 --angle 40
+./run gravar              # regenera a gravação padrão (frames + verdade de campo)
+./run test                # testes do bilhar-cst sobre a gravação
+./run setup               # so prepara o ambiente
 ```
 
-Detalhes de versões e de como publicar o CST no Maven local em `F0_AMBIENTE.md`.
+O script `run` instala o asdf se não houver, instala o Java e o `uv` de `.tool-versions`, prepara o ambiente Python do simulador com `uv sync` (o Python vem pelo `uv`), clona o CST em `.cache/cst` no commit fixado e publica no Maven local se ainda não estiver lá. Precisa de `bash`, `curl` e `git`, em Linux ou macOS (o `uv.lock` do simulador não cobre Windows). O visualizador 3D precisa de placa gráfica e tela; a gravação roda sem tela (offscreen).
+
+No container do agente, `source /workspace/tools/env.sh` substitui o `setup` para o Java, e o simulador roda com `/workspace/tools/venv/bin/python -m bilhar_sim.cli` a partir de `sim/`. Detalhes de versões em `F0_AMBIENTE.md`.
 
 ## Fases
 
 - [x] F0: ambiente (aprovada no Gate 0)
-- [x] F1: reconhecimento da API, sem código (aguarda Gate 0)
-- [ ] F2: mundo do bilhar
+- [x] F1: reconhecimento da API, sem código (aprovada no Gate 0)
+- [x] F2: mundo do bilhar, simulador 3D (aguarda Gate 0)
 - [ ] F3: sensor → Characteristics
 - [ ] F4: Characteristics → Entities
 - [ ] F5: Observational Episode
