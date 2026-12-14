@@ -76,8 +76,8 @@ No container do agente, `source /workspace/tools/env.sh` substitui o `setup` par
 - [x] F5: Observational Episode (aprovada no Gate 0)
 - [x] F6: affordances Move e Collide como Habits (aprovada no Gate 0)
 - [x] F7: do observado ao causal (aprovada no Gate 0)
-- [x] F8: simular e prever (aguarda Gate 0)
-- [x] Adicional: efeito sorteado e choque com giro (aguarda Gate 0)
+- [x] F8: simular e prever (aprovada no Gate 0)
+- [x] Adicional: efeito sorteado e choque com giro (aprovada no Gate 0)
 
 ## Conclusão
 
