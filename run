@@ -14,6 +14,9 @@
 #   ./run perceive [--no-window]
 #                uma rodada com sensor e percepcao (F4): as Entities de cada
 #                frame desenhadas sobre a imagem e a Idea de ENTITIES na janela
+#   ./run episode [--no-window]
+#                uma rodada com sensor, percepcao e Episode (F5): a Situation
+#                de cada frame, com as velocidades, e o Episode em EPISODE
 #   ./run test   testes do bilhar-cst
 #   ./run setup  so prepara o ambiente
 set -euo pipefail
@@ -37,7 +40,7 @@ log() { printf '[run] %s\n' "$*" >&2; }
 die() { log "erro: $*"; exit 1; }
 
 usage() {
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -148,6 +151,15 @@ case "$cmd" in
       exec ./gradlew "${GRADLE_FLAGS[@]}" perceive --args="$*"
     fi
     exec ./gradlew "${GRADLE_FLAGS[@]}" perceive
+    ;;
+  episode)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" episode --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" episode
     ;;
   test)
     setup_java

@@ -43,7 +43,8 @@ import javax.swing.table.AbstractTableModel;
  *
  * <p>Janela: o frame (com a sobreposicao que a subclasse quiser) em cima;
  * embaixo, uma tabela com rolagem, uma linha por frame, preenchida ao vivo,
- * ao lado das abas "Idea" ({@link IdeaView}), "Idea (texto)" e "Resumo".
+ * ao lado das abas "Idea" ({@link IdeaView}), "Idea (texto)", a aba extra da
+ * subclasse, se houver, e "Resumo".
  * Clicar numa linha mostra aquele frame; o botao "ao vivo" volta ao ultimo.
  * Sem tela, so console e o arquivo {@code build/<nome>/resumo.txt}.
  *
@@ -78,6 +79,16 @@ abstract class DebugRun<R extends DebugRun.Row> {
 
         /** Sobreposicao sobre o frame; por padrao nenhuma. */
         default void overlay(BufferedImage image) { }
+
+        /** Idea da aba extra ({@link #extraTab()}), ou nula. */
+        default Idea extra() {
+            return null;
+        }
+
+        /** Legenda da aba extra. */
+        default String extraCaption() {
+            return "";
+        }
     }
 
     /** Uma chegada, anotada pelo observador: o frame em CAMERA, o que estava na memoria observada e o timestamp dela. */
@@ -109,6 +120,16 @@ abstract class DebugRun<R extends DebugRun.Row> {
     abstract Object[] cells(List<R> rows, int i);
 
     abstract String summaryTitle();
+
+    /**
+     * Nome de uma aba extra com uma segunda {@link IdeaView}, para a Idea de
+     * {@link Row#extra()}; nulo para nao ter. A aba comeca recolhida (so a raiz
+     * aberta) e e atualizada ao clicar numa linha e no fim da rodada, nao a
+     * cada frame: a Idea pode ter milhares de nos.
+     */
+    String extraTab() {
+        return null;
+    }
 
     abstract List<String> summary(List<R> rows, Recording rec, CameraSensorCodelet sensor, long elapsed);
 
@@ -259,6 +280,7 @@ abstract class DebugRun<R extends DebugRun.Row> {
         private final JPanel canvas;
         private final BufferedImage image;
         private final IdeaView ideaView = new IdeaView();
+        private final IdeaView extraView = extraTab() == null ? null : new IdeaView(false);
         private final JTextArea ideaText;
         private final JTextArea summaryText;
         private final JTabbedPane tabs;
@@ -284,6 +306,7 @@ abstract class DebugRun<R extends DebugRun.Row> {
             table.getSelectionModel().addListSelectionListener(e -> {
                 if (!e.getValueIsAdjusting() && table.getSelectedRow() >= 0) {
                     display(model.get(table.getSelectedRow()), table.getSelectedRow());
+                    showExtra(model.get(table.getSelectedRow()));
                 }
             });
             JScrollPane tableScroll = new JScrollPane(table);
@@ -299,6 +322,9 @@ abstract class DebugRun<R extends DebugRun.Row> {
             tabs = new JTabbedPane();
             tabs.addTab("Idea", ideaView);
             tabs.addTab("Idea (texto)", new JScrollPane(ideaText));
+            if (extraView != null) {
+                tabs.addTab(extraTab(), extraView);
+            }
             tabs.addTab("Resumo", new JScrollPane(summaryText));
 
             JSplitPane bottom = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableScroll, tabs);
@@ -310,6 +336,7 @@ abstract class DebugRun<R extends DebugRun.Row> {
                 table.clearSelection();
                 if (model.getRowCount() > 0) {
                     display(model.get(model.getRowCount() - 1), model.getRowCount() - 1);
+                    showExtra(model.get(model.getRowCount() - 1));
                 }
             });
             JPanel top = new JPanel(new BorderLayout());
@@ -355,11 +382,20 @@ abstract class DebugRun<R extends DebugRun.Row> {
             canvas.repaint();
         }
 
+        private void showExtra(R row) {
+            if (extraView != null && row.extra() != null) {
+                extraView.show(row.extra(), row.extraCaption());
+            }
+        }
+
         void finished(List<String> summary) {
             SwingUtilities.invokeLater(() -> {
                 frame.setTitle(windowTitle() + "  (fim da gravacao, clique numa linha para ver o frame)");
                 summaryText.setText(String.join("\n", summary));
-                tabs.setTitleAt(2, "Resumo (fim)");
+                tabs.setTitleAt(tabs.getTabCount() - 1, "Resumo (fim)");
+                if (model.getRowCount() > 0) {
+                    showExtra(model.get(model.getRowCount() - 1));
+                }
             });
         }
     }

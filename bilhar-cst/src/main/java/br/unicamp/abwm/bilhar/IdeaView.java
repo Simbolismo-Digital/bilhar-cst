@@ -6,6 +6,7 @@ import br.unicamp.cst.representation.idea.Idea;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -13,6 +14,7 @@ import java.lang.reflect.Array;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -53,6 +55,7 @@ public final class IdeaView extends JPanel {
     private final DefaultTableModel fields;
     private final JLabel title;
     private final JSplitPane split;
+    private final boolean startExpanded;
 
     /** Um no da arvore: a Idea e se ela ja apareceu antes no caminho (laco). */
     record Node(Idea idea, boolean repeated) {
@@ -65,7 +68,16 @@ public final class IdeaView extends JPanel {
     }
 
     public IdeaView() {
+        this(true);
+    }
+
+    /**
+     * @param startExpanded se a arvore abre toda expandida ao mostrar uma Idea;
+     *                      com {@code false} so a raiz fica aberta
+     */
+    public IdeaView(boolean startExpanded) {
         super(new BorderLayout());
+        this.startExpanded = startExpanded;
         title = new JLabel(" nenhuma Idea selecionada");
         tree = new JTree(new DefaultTreeModel(new DefaultMutableTreeNode("(vazio)")));
         tree.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
@@ -106,21 +118,50 @@ public final class IdeaView extends JPanel {
                 fit();
             }
         });
-        add(title, BorderLayout.NORTH);
+        JButton expandAll = new JButton("expandir tudo");
+        expandAll.addActionListener(e -> expandAll());
+        JButton collapseAll = new JButton("recolher tudo");
+        collapseAll.addActionListener(e -> collapseAll());
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        buttons.add(expandAll);
+        buttons.add(collapseAll);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(title, BorderLayout.CENTER);
+        top.add(buttons, BorderLayout.EAST);
+        add(top, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         setPreferredSize(new Dimension(700, 260));
     }
 
-    /** Mostra a Idea, com a arvore toda expandida e a raiz selecionada. */
+    /** Mostra a Idea com a raiz selecionada: a arvore toda expandida, ou so a raiz aberta, conforme o construtor. */
     public void show(Idea idea, String caption) {
         title.setText(" " + caption);
         DefaultMutableTreeNode root = build(idea, Collections.newSetFromMap(new IdentityHashMap<>()));
         tree.setModel(new DefaultTreeModel(root));
-        for (int i = 0; i < tree.getRowCount(); i++) {
-            tree.expandRow(i);
+        if (startExpanded) {
+            expandAll();
+        } else {
+            collapseAll();
         }
         tree.setSelectionPath(new TreePath(root.getPath()));
         showFields(idea);
+        fit();
+    }
+
+    /** Abre todos os nos. */
+    public void expandAll() {
+        for (int i = 0; i < tree.getRowCount(); i++) {
+            tree.expandRow(i);
+        }
+        fit();
+    }
+
+    /** Fecha todos os nos, deixando so a raiz aberta (os filhos diretos visiveis). */
+    public void collapseAll() {
+        for (int i = tree.getRowCount() - 1; i > 0; i--) {
+            tree.collapseRow(i);
+        }
+        tree.expandRow(0);
         fit();
     }
 

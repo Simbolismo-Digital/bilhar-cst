@@ -11,6 +11,15 @@ application {
 }
 
 // Depuracao da percepcao (F4): ./run perceive, ou ./gradlew perceive --args="--no-window"
+// Depuracao do Episode (F5): ./run episode, ou ./gradlew episode --args="--no-window"
+tasks.register('episode', JavaExec) {
+    group = 'application'
+    description = 'Uma rodada da gravacao com sensor, percepcao e Episode; mostra a Situation de cada frame'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.EpisodeDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
 tasks.register('perceive', JavaExec) {
     group = 'application'
     description = 'Uma rodada da gravacao com sensor e percepcao; mostra as Entities de cada frame'
