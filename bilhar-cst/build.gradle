@@ -13,11 +13,20 @@ application {
 // Depuracao da percepcao (F4): ./run perceive, ou ./gradlew perceive --args="--no-window"
 // Depuracao do Episode (F5): ./run episode, ou ./gradlew episode --args="--no-window"
 // Depuracao das affordances (F6): ./run affordances, ou ./gradlew affordances --args="--no-window"
+// Depuracao dos Causal Episodes (F7): ./run causal, ou ./gradlew causal --args="--no-window"
 tasks.register('episode', JavaExec) {
     group = 'application'
     description = 'Uma rodada da gravacao com sensor, percepcao e Episode; mostra a Situation de cada frame'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'br.unicamp.abwm.bilhar.EpisodeDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+tasks.register('causal', JavaExec) {
+    group = 'application'
+    description = 'Depuracao F7: Causal Episodes, ao vivo (CausalDebug)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.CausalDebug'
     jvmArgs = ['-Xmx2g']
 }
 

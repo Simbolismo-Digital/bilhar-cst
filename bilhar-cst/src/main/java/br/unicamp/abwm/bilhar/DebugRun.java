@@ -36,7 +36,8 @@ import javax.swing.table.AbstractTableModel;
 
 /**
  * Base dos depuradores ({@link SensorDebug}, {@link PerceiveDebug},
- * {@link EpisodeDebug}, {@link AffordancesDebug}): uma rodada da gravacao
+ * {@link EpisodeDebug}, {@link AffordancesDebug}, {@link CausalDebug}): uma
+ * rodada da gravacao
  * numa Mind do CST, com o {@link CameraSensorCodelet}
  * publicando em CAMERA e um codelet observador numa memoria escolhida pela
  * subclasse. O observador so enfileira a chegada (o CST o chama na thread de
@@ -143,6 +144,15 @@ abstract class DebugRun<R extends DebugRun.Row> {
      */
     boolean liveUpdates() {
         return false;
+    }
+
+    /**
+     * Frame (o {@code index} da linha) a selecionar quando o usuario clica num
+     * no da aba extra, dado o caminho de Ideas da raiz ate o no; nulo para nao
+     * fazer nada. Padrao: nulo.
+     */
+    Integer frameOfExtraSelection(List<Idea> path) {
+        return null;
     }
 
     /** Zera o estado da subclasse antes de repetir a rodada; padrao: nada. */
@@ -328,6 +338,8 @@ abstract class DebugRun<R extends DebugRun.Row> {
         private final RowsModel model = new RowsModel();
         private final JButton replay = new JButton("repetir a rodada");
         private final Semaphore replayRequests = new Semaphore(0);
+        /** Verdadeiro enquanto a selecao da tabela vem de um clique na aba extra. */
+        private boolean selectingFromExtra;
 
         Viewer(int width, int height, String header) {
             image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -347,9 +359,32 @@ abstract class DebugRun<R extends DebugRun.Row> {
             table.getSelectionModel().addListSelectionListener(e -> {
                 if (!e.getValueIsAdjusting() && table.getSelectedRow() >= 0) {
                     display(model.get(table.getSelectedRow()), table.getSelectedRow());
-                    showExtra(model.get(table.getSelectedRow()));
+                    if (!selectingFromExtra) {
+                        showExtra(model.get(table.getSelectedRow()));
+                    }
                 }
             });
+            if (extraView != null) {
+                // clicar num no da aba extra pode levar a um frame; a aba extra fica como esta
+                extraView.onSelect(path -> {
+                    Integer frameIndex = frameOfExtraSelection(path);
+                    if (frameIndex == null) {
+                        return;
+                    }
+                    for (int i = 0; i < model.getRowCount(); i++) {
+                        if (model.get(i).index() == frameIndex) {
+                            selectingFromExtra = true;
+                            try {
+                                table.setRowSelectionInterval(i, i);
+                                table.scrollRectToVisible(table.getCellRect(i, 0, true));
+                            } finally {
+                                selectingFromExtra = false;
+                            }
+                            return;
+                        }
+                    }
+                });
+            }
             JScrollPane tableScroll = new JScrollPane(table);
             tableScroll.setPreferredSize(new Dimension(width, 300));
 

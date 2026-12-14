@@ -11,9 +11,12 @@ import java.awt.Font;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -97,6 +100,15 @@ public final class IdeaView extends JPanel {
             if (last instanceof DefaultMutableTreeNode n && n.getUserObject() instanceof Node node) {
                 showFields(node.idea());
             }
+            if (selectionListener != null && e.getPath() != null && e.isAddedPath()) {
+                List<Idea> ideas = new ArrayList<>();
+                for (Object o : e.getPath().getPath()) {
+                    if (o instanceof DefaultMutableTreeNode n && n.getUserObject() instanceof Node node) {
+                        ideas.add(node.idea());
+                    }
+                }
+                selectionListener.accept(ideas);
+            }
         });
 
         fields = new DefaultTableModel(new Object[] {"campo", "valor"}, 0) {
@@ -134,6 +146,14 @@ public final class IdeaView extends JPanel {
     }
 
     /** Mostra a Idea com a raiz selecionada: a arvore toda expandida, ou so a raiz aberta, conforme o construtor. */
+    /** Quem quer saber do no selecionado: recebe o caminho de Ideas da raiz ate ele. */
+    private Consumer<List<Idea>> selectionListener;
+
+    /** Avisa {@code listener} a cada selecao na arvore, com o caminho da raiz ate o no. */
+    public void onSelect(Consumer<List<Idea>> listener) {
+        this.selectionListener = listener;
+    }
+
     /** Esvazia a arvore e os campos, deixando so a legenda. */
     public void clear(String caption) {
         title.setText(" " + caption);
