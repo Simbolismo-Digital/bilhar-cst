@@ -75,7 +75,7 @@ Revisado pelo Rei em 2026-12-14: em vez de uma mesa 2D em grade de pixels, um si
 
 ## F6: Affordances como Habits
 
-- Implementar `Move` (muda a posição conforme a velocidade, enquanto ela for maior que zero; a física do simulador tem atrito, então a velocidade cai ao longo do movimento) e `Collide` (transfere a velocidade do agente para o paciente e zera a do agente, que é o que a tacada "stun" da gravação faz), como Habits que pertencem à Entity paciente, como define o artigo.
+- Implementar `Move` (muda a posição conforme a velocidade, enquanto ela for maior que zero; a física do simulador tem atrito, então a velocidade cai ao longo do movimento) e `Collide` (transfere a velocidade do agente para o paciente e zera a do agente, que é o que a tacada "stun" da gravação faz; revisto no Adicional: o agente fica com a componente de lado e com o giro), como Habits que pertencem à Entity paciente, como define o artigo.
 - Os parâmetros dos Habits (desaceleração, o que acontece na tabela) são estimados da própria gravação, não copiados do simulador.
 
 **Pronto quando:** aplicar os Habits a partir da situação inicial reproduz, frame a frame, as posições da verdade de campo da F2 dentro de uma tolerância registrada em `DECISOES.md`, e os instantes dos contatos com erro de no máximo dois frames.
@@ -103,6 +103,17 @@ A gravação continua depois da borda: B volta e para. Esse trecho é o sexto ep
 - Revisão do Rei: jogadas aleatórias e um jeito fácil de conferir previsão contra realidade. `./run abwm` roda os episódios: o primeiro é sempre a jogada padrão; cada clique em "novo episódio" sorteia uma jogada, prevê e compara; os episódios se acumulam e qualquer um pode ser selecionado para revisão.
 
 **Pronto quando:** existe um relatório com o erro de previsão nos dois casos.
+
+## Adicional: efeito sorteado e choque com giro
+
+Pedido do Rei depois da F8: a bola A parava de forma brusca depois de bater em B, e queremos algo mais verossímil.
+
+- O "zera a do agente" do `Collide` da F6 veio deste plano e da tacada "stun" escolhida na F2, não de uma regra geral do artigo: o artigo descreve assim o episódio 4 do exemplo ("setting the velocity of Ball A to 0"), mas define affordance de modo geral ("actions that might be applied to them, causing some change in their other Characteristics").
+- As jogadas sorteadas passam a ter efeito vertical sorteado (b entre -0,5 e 0,5).
+- A bola ganha giro. O taco dá um giro proporcional ao efeito. No choque entre bolas, a atingida recebe a velocidade na linha dos centros, sem giro, e o agente fica com a componente de lado e com o giro, que o atrito converte em movimento depois (para, segue ou volta).
+- O giro que o taco dá por unidade de efeito é aprendido em curso, como os outros parâmetros.
+
+**Pronto quando:** a previsão de uma jogada com efeito para cima tem A seguindo depois de bater em B, a jogada padrão continua prevista como antes, e um relatório compara uma sessão de jogadas sorteadas com a da F8.
 
 ---
 

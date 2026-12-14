@@ -228,7 +228,7 @@ class CausalTest {
         double[][] v = {{0, 0, 0}, {0, Double.NaN, 0}, {0, Double.NaN, 0}, {0, Double.NaN, 0}, {0, Double.NaN, 0}, {0, Double.NaN, 0}, {0, Double.NaN, 40}, {0, Double.NaN, 40}, {0, Double.NaN, 0}};
         List<Idea> sits = synthetic(v);
         List<CausalEpisodes.Step> steps = CausalEpisodes.segment(sits, List.of(new Model.Contact(Perception.RED, Perception.WHITE, 6, 6)));
-        Model model = new Model(500, 60, 0.7, 0.9, 1.3, 600, 0.6, 0.7, 15);
+        Model model = new Model(500, 60, 0.7, 0.9, 1.3, 600, 0.6, 0.7, 15, 0.0);
         Idea root = CausalEpisodes.build(sits, model, steps);
         Idea collide = CausalEpisodes.episodes(root).get(0);
         assertNull(collide.get(CausalEpisodes.AGENT), "agente sumido: sem Link");

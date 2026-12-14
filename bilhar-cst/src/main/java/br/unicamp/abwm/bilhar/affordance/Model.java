@@ -29,6 +29,10 @@ import java.util.function.DoubleSupplier;
  * <li>{@code stickAcceleration}: aceleracao da ponta do taco na tacada;</li>
  * <li>{@code restitutionNormal} e {@code restitutionTangent}: fatores da
  * velocidade normal e tangencial na tabela;</li>
+ * <li>{@code stickSpin}: o giro que o taco deu a bola, como fracao da
+ * velocidade (a velocidade de rolamento que o giro daria, sobre a velocidade):
+ * negativo com efeito para baixo, positivo para cima (Adicional). Depende do
+ * efeito da jogada; o modelo de um episodio traz o daquele episodio.</li>
  * <li>{@code cushionInset}: distancia da borda do pano a linha onde o centro
  * da bola inverte o movimento, menos o raio.</li>
  * </ul>
@@ -36,7 +40,7 @@ import java.util.function.DoubleSupplier;
 public record Model(
         double slideDeceleration, double rollDeceleration, double rollFraction,
         double ballGain, double stickGain, double stickAcceleration,
-        double restitutionNormal, double restitutionTangent, double cushionInset) {
+        double restitutionNormal, double restitutionTangent, double cushionInset, double stickSpin) {
 
     /** Velocidade (px/s) que uma Entity precisa passar para contar como andando. */
     public static final double STILL = 20.0;
@@ -96,6 +100,8 @@ public record Model(
     public static Model estimate(Idea episode, Map<String, String[]> sources, List<Contact> contacts) {
         Map<String, String> missing = new LinkedHashMap<>();
         Model model = estimateSoFar(Episode.situations(episode), sources, contacts, missing);
+        // o giro do taco e opcional: so sai quando a bola chega deslizando a um choque
+        missing.remove("stickSpin");
         if (!missing.isEmpty()) {
             Map.Entry<String, String> first = missing.entrySet().iterator().next();
             throw new NotEstimated(first.getKey(), first.getValue());
@@ -125,7 +131,7 @@ public record Model(
                 miss.put(p, "menos de duas Situations");
             }
             return new Model(Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
-                Double.NaN, Double.NaN, Double.NaN);
+                Double.NaN, Double.NaN, Double.NaN, Double.NaN);
         }
         double dt = Episode.time(situations.get(1)) - Episode.time(situations.get(0));
 
@@ -149,10 +155,14 @@ public record Model(
                 if (k > 0) {
                     slideSlopes.add(slope(core.subList(0, k), dt));
                     rollSlopes.add(slope(core.subList(k, core.size()), dt));
-                    fractions.add(core.get(k) / core.get(0));
                     mark(src, color, coreIdx.subList(0, k), "slideDeceleration");
                     mark(src, color, coreIdx.subList(k, coreIdx.size()), "rollDeceleration");
-                    mark(src, color, List.of(coreIdx.get(0), coreIdx.get(k)), "rollFraction");
+                    // a fracao so vale de uma bola que comecou sem giro: B depois do choque com A. A sai
+                    // do taco com o giro do efeito e chega a fracoes que dependem dele (Adicional)
+                    if (Perception.WHITE.equals(color)) {
+                        fractions.add(transition(core, k, dt)[1]);
+                        mark(src, color, List.of(coreIdx.get(0), coreIdx.get(k)), "rollFraction");
+                    }
                 } else if (core.size() >= 3) {
                     double whole = slope(core, dt);
                     if (-whole > SLIDE_THRESHOLD) {
@@ -204,12 +214,14 @@ public record Model(
         double slide = attempt("slideDeceleration", miss, () -> -mean(slideSlopes, "slideDeceleration"));
         double roll = attempt("rollDeceleration", miss, () -> -mean(rollSlopes, "rollDeceleration"));
         double fraction = attempt("rollFraction", miss, () -> mean(fractions, "rollFraction"));
-        return new Model(slide, roll, fraction, ballGain, stickGain, stickAcceleration, cushion[0], cushion[1], cushion[2]);
+        // o giro que o taco deu a bola, pelo que ela fez depois de bater em outra
+        double spin = attempt("stickSpin", miss, () -> stickSpin(situations, starts, src, slide, roll, fraction));
+        return new Model(slide, roll, fraction, ballGain, stickGain, stickAcceleration, cushion[0], cushion[1], cushion[2], spin);
     }
 
     /** Nomes dos parametros, na ordem do record. */
     public static final List<String> PARAMETERS = List.of("slideDeceleration", "rollDeceleration", "rollFraction",
-        "ballGain", "stickGain", "stickAcceleration", "restitutionNormal", "restitutionTangent", "cushionInset");
+        "ballGain", "stickGain", "stickAcceleration", "restitutionNormal", "restitutionTangent", "cushionInset", "stickSpin");
 
     private static double attempt(String parameter, Map<String, String> missing, DoubleSupplier f) {
         try {
@@ -320,6 +332,36 @@ public record Model(
             }
         }
         return best;
+    }
+
+    /**
+     * Onde um trecho com duas fases passa de uma a outra: {t, v(t) / v0}, com
+     * t (s, contado do primeiro ponto de {@code core}) no encontro das duas
+     * retas e v0 a primeira reta levada ao contato. A velocidade de um frame e
+     * a media do passo que termina nele, e o contato cai no passo parcial que
+     * abre o trecho: em media, um passo antes do primeiro ponto de
+     * {@code core}. Ler os pontos medidos (o primeiro ja um passo depois do
+     * contato, o de troca no meio da curva) da fracoes maiores que a verdadeira.
+     */
+    static double[] transition(List<Double> core, int k, double dt) {
+        double[] a = line(core.subList(0, k), dt, 0);
+        double[] b = line(core.subList(k, core.size()), dt, k * dt);
+        double t = a[1] == b[1] ? k * dt : (b[0] - a[0]) / (a[1] - b[1]);
+        double v0 = a[0] - a[1] * dt;
+        return new double[] {t, (b[0] + b[1] * t) / v0};
+    }
+
+    /** Ajuste linear {v(0), inclinacao}, com o primeiro ponto em t = {@code t0}. */
+    static double[] line(List<Double> y, double dt, double t0) {
+        int n = y.size();
+        double a = slope(y, dt);
+        double mean = 0;
+        for (double v : y) {
+            mean += v;
+        }
+        mean /= n;
+        double meanT = t0 + (n - 1) * dt / 2;
+        return new double[] {mean - a * meanT, a};
     }
 
     /** Soma dos quadrados dos residuos do ajuste linear. */
@@ -539,9 +581,216 @@ public record Model(
             Idea agent = Perception.byColor(situations.get(s.agentSample()), c.agent());
             mark(src, c.agent(), List.of(s.agentSample()), parameter);
             mark(src, c.patient(), List.of(i + 1), parameter);
-            return Episode.speed(next) / Episode.speed(agent);
+            if (byStick) {
+                // o taco: a ponta perto da bola se confunde com ela, e as amostras cruas reproduzem a saida de A
+                return Episode.speed(next) / Episode.speed(agent);
+            }
+            // Entre bolas, as duas amostras estao longe do choque (a do agente antes, a do paciente um passo
+            // depois) e as duas bolas ja freiam: cada velocidade e levada ao choque pela reta das suas tres
+            // amostras mais perto dele, quando existem. Lidas cruas, davam um ganho baixo (0,86 na jogada
+            // padrao para 0,97 no simulador) (Adicional).
+            double contact = Episode.time(situations.get(i)) - (Episode.time(situations.get(i)) - Episode.time(situations.get(i - 1))) / 2;
+            double vAgent = atContact(situations, c.agent(), s.agentSample() - 2, s.agentSample(), contact, Episode.speed(agent));
+            double vPatient = atContact(situations, c.patient(), i + 1, i + 3, contact, Episode.speed(next));
+            return vPatient / vAgent;
         }
         throw notEstimated(parameter, byStick ? "nenhuma bola comeca a andar pelo taco" : "nenhuma bola comeca a andar por outra bola");
+    }
+
+    /**
+     * A velocidade da Entity no instante {@code t}, pela reta das amostras de
+     * {@code from} a {@code to} (cada uma no meio do passo que termina nela);
+     * se alguma falta ou esta parada, {@code fallback}.
+     */
+    static double atContact(List<Idea> situations, String color, int from, int to, double t, double fallback) {
+        if (from < 1 || to >= situations.size()) {
+            return fallback;
+        }
+        List<Double> v = new ArrayList<>();
+        for (int j = from; j <= to; j++) {
+            Idea e = Perception.byColor(situations.get(j), color);
+            if (e == null || Episode.speed(e) <= STILL) {
+                return fallback;
+            }
+            v.add(Episode.speed(e));
+        }
+        double dt = Episode.time(situations.get(from)) - Episode.time(situations.get(from - 1));
+        double t0 = Episode.time(situations.get(from)) - dt / 2;
+        double[] l = line(v, dt, 0);
+        return l[0] + l[1] * (t - t0);
+    }
+
+    /**
+     * O giro que o taco deu (sobre a velocidade), lido no caminho de A do
+     * taco (contato na Situation {@code hit}) ate o choque com B (na
+     * Situation {@code contact}): a razao giro/velocidade que, a partir da
+     * primeira amostra cheia (a velocidade que o Collide do taco da), melhor
+     * reproduz as velocidades medidas pelo perfil do
+     * Move (desliza com {@code slide} ate velocidade e giro se igualarem,
+     * depois rola com {@code roll}). NaN se A nao chegou a rolar antes do
+     * choque (todo giro abaixo do que faria rolar da o mesmo perfil) ou se ha
+     * menos de tres amostras.
+     */
+    static double approachSpin(List<Idea> situations, String color, int hit, int contact,
+                               double slide, double roll, double c) {
+        if (Double.isNaN(roll) || hit < 1) {
+            return Double.NaN;
+        }
+        double dt = Episode.time(situations.get(hit)) - Episode.time(situations.get(hit - 1));
+        double t0 = Episode.time(situations.get(hit)) - dt / 2;
+        List<double[]> samples = new ArrayList<>();
+        // ate dois passos antes do passo parcial de B: o passo logo antes ja pode trazer parte do choque
+        // (na semente 310, B anda 16 px nele e A cai de 214 para 171 px/s)
+        for (int j = hit + 1; j < contact - 1; j++) {
+            Idea a = Perception.byColor(situations.get(j), color);
+            if (a != null) {
+                samples.add(new double[] {Episode.time(situations.get(j)) - dt / 2 - t0, Episode.speed(a)});
+            }
+        }
+        if (samples.size() < 3) {
+            return Double.NaN;
+        }
+        // A sai do taco com a velocidade da primeira amostra cheia (stickGain sai dessa mesma amostra):
+        // a Simulation comeca A no estado em que a realidade o mostra nessa amostra, e o giro e lido dali
+        double v0 = samples.get(0)[1];
+        double start = samples.get(0)[0];
+        double end = samples.get(samples.size() - 1)[0] - start;
+        double bestCost = Double.MAX_VALUE;
+        double bestSpin = Double.NaN;
+        double bestRoll = 0;
+        for (int m = -300; m <= 300; m++) {
+            double ratio = m / 100.0;
+            double cost = 0;
+            for (double[] sm : samples) {
+                double d = speedAt(v0, ratio, sm[0] - start, slide, roll, c) - sm[1];
+                cost += d * d;
+            }
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestSpin = ratio;
+                bestRoll = Math.abs(v0 - ratio * v0) / ((1 + c) * slide);
+            }
+        }
+        // ainda deslizando no ultimo ponto: o giro nao se ve no caminho
+        return bestRoll >= end ? Double.NaN : bestSpin;
+    }
+
+    /** Velocidade no instante t de uma bola que sai com v0 e giro ratio * v0, sem tabela nem choque. */
+    static double speedAt(double v0, double ratio, double t, double slide, double roll, double c) {
+        double u = v0 - ratio * v0;
+        double tRoll = Math.abs(u) / ((1 + c) * slide);
+        if (t <= tRoll) {
+            return v0 - Math.signum(u) * slide * t;
+        }
+        double vRoll = v0 - Math.signum(u) * slide * tRoll;
+        return Math.max(0.0, vRoll - roll * (t - tRoll));
+    }
+
+    /** Situations depois de um choque entre bolas em que se procura o que o agente fez (o efeito age em alguns frames). */
+    static final int KEEP_WINDOW = 8;
+
+    /**
+     * O giro do taco ({@code stickSpin}) deste episodio lido com as
+     * desaceleracoes e a fracao de rolamento de {@code reference} (a media da
+     * experiencia), e nao com as do proprio episodio: numa jogada curta elas
+     * saem ruidosas (na semente 307, 184 px/s2 de rolamento, para uns 60) e o
+     * giro lido com elas erra. NaN se nao da para ler.
+     */
+    public static double stickSpinWith(List<Idea> situations, Model reference) {
+        Map<String, String[]> src = new HashMap<>();
+        for (String color : new String[] {Perception.RED, Perception.WHITE, Perception.STICK, Perception.BORDER}) {
+            src.put(color, new String[situations.size()]);
+        }
+        try {
+            return stickSpin(situations, starts(situations), src, reference.slideDeceleration(),
+                reference.rollDeceleration(), reference.rollFraction());
+        } catch (NotEstimated e) {
+            return Double.NaN;
+        }
+    }
+
+    /**
+     * O giro que o taco deu a bola A ({@code stickSpin}), pelo que ela fez
+     * depois de bater em B. No choque, A passa a B a velocidade frontal e fica
+     * com o giro; o atrito entao converte o giro em velocidade, e A termina
+     * rolando com 1 / (1 + c) da velocidade de rolamento que o giro dava (c e
+     * {@link #spinConversion()}). A velocidade que A atinge na linha dos
+     * centros nas KEEP_WINDOW Situations depois do choque da o giro no choque;
+     * voltando no tempo pelo deslizamento desde o taco (com menos giro que o
+     * de rolamento a velocidade cai {@code a t} e o giro sobe {@code c a t};
+     * com mais, o contrario) sai o giro que o taco deu. Mas, se A passou a
+     * rolar antes de chegar a B, o giro se le no caminho
+     * ({@link #approachSpin}), e o choque nao diz mais nada dele.
+     */
+    static double stickSpin(List<Idea> situations, List<Start> starts, Map<String, String[]> src,
+                            double slideDeceleration, double rollDeceleration, double rollFraction) {
+        Start hit = null;
+        for (Start s : starts) {
+            if (Perception.STICK.equals(s.contact().agent())) {
+                hit = s;
+                break;
+            }
+        }
+        if (hit == null || Double.isNaN(slideDeceleration) || Double.isNaN(rollFraction)) {
+            throw notEstimated("stickSpin", "falta o toque do taco ou o deslizamento");
+        }
+        double c = rollFraction / (1 - rollFraction);
+        for (Start s : starts) {
+            Contact contact = s.contact();
+            if (!contact.agent().equals(hit.contact().patient()) || Perception.STICK.equals(contact.agent())) {
+                continue;
+            }
+            int i = contact.situation();
+            Idea agentBefore = Perception.byColor(situations.get(s.agentSample()), contact.agent());
+            Idea patientRest = Perception.byColor(situations.get(i - 1), contact.patient());
+            Idea first = hit.contact().situation() + 1 < situations.size()
+                ? Perception.byColor(situations.get(hit.contact().situation() + 1), contact.agent()) : null;
+            if (agentBefore == null || patientRest == null || first == null) {
+                break;
+            }
+            double nx = Perception.x(patientRest) - Perception.x(agentBefore);
+            double ny = Perception.y(patientRest) - Perception.y(agentBefore);
+            double len = Math.hypot(nx, ny);
+            if (len < 1e-9) {
+                break;
+            }
+            nx /= len;
+            ny /= len;
+            double before = Episode.vx(agentBefore) * nx + Episode.vy(agentBefore) * ny;
+            if (before <= STILL || i + KEEP_WINDOW >= situations.size()) {
+                break;
+            }
+            double best = 0;
+            for (int j = i + 1; j <= i + KEEP_WINDOW; j++) {
+                Idea a = Perception.byColor(situations.get(j), contact.agent());
+                if (a == null) {
+                    continue;
+                }
+                double along = Episode.vx(a) * nx + Episode.vy(a) * ny;
+                if (Math.abs(along) > Math.abs(best)) {
+                    best = along;
+                }
+            }
+            // Se A passou a rolar antes de chegar a B, o giro que o taco deu se le no caminho: e o que
+            // melhor reproduz as velocidades de A do taco ate B pelo Move (desliza ate V = W, depois rola)
+            double fromApproach = approachSpin(situations, contact.agent(), hit.contact().situation(), i,
+                slideDeceleration, rollDeceleration, c);
+            if (!Double.isNaN(fromApproach)) {
+                mark(src, contact.agent(), List.of(hit.contact().situation() + 1, i - 1), "stickSpin");
+                return fromApproach;
+            }
+            double spinAtContact = best * (1 + c);
+            if (Math.abs(spinAtContact - before) < 0.15 * before) {
+                throw notEstimated("stickSpin", contact.agent() + " chegou rolando ao choque: o giro do taco nao se ve");
+            }
+            double travel = Episode.time(situations.get(i)) - Episode.time(situations.get(hit.contact().situation()));
+            double v0 = Episode.speed(first);
+            mark(src, contact.agent(), List.of(hit.contact().situation() + 1, i + 1), "stickSpin");
+            // com menos giro que o de rolamento, o atrito freia a bola e aumenta o giro; com mais, o contrario
+            double back = c * slideDeceleration * travel;
+            return (spinAtContact < before ? spinAtContact - back : spinAtContact + back) / v0;
+        }
+        throw notEstimated("stickSpin", "a bola do taco nao bateu em outra");
     }
 
     /** {restituicao normal, fator tangencial, recuo da linha de contato} na primeira tabela. */
@@ -579,7 +828,7 @@ public record Model(
     /** Os parametros na ordem de {@link #PARAMETERS}. */
     public double[] values() {
         return new double[] {slideDeceleration, rollDeceleration, rollFraction, ballGain, stickGain, stickAcceleration,
-            restitutionNormal, restitutionTangent, cushionInset};
+            restitutionNormal, restitutionTangent, cushionInset, stickSpin};
     }
 
     /**
@@ -604,20 +853,37 @@ public record Model(
         for (int i = 0; i < r.length; i++) {
             r[i] = count[i] == 0 ? Double.NaN : sum[i] / count[i];
         }
-        return new Model(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]);
+        return new Model(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]);
     }
 
     /** O mesmo modelo com outra aceleracao do taco: uma intervencao mais forte ou mais fraca (F8). */
     public Model withStickAcceleration(double a) {
         return new Model(slideDeceleration, rollDeceleration, rollFraction, ballGain, stickGain, a,
-            restitutionNormal, restitutionTangent, cushionInset);
+            restitutionNormal, restitutionTangent, cushionInset, stickSpin);
+    }
+
+    /** O mesmo modelo com outro giro dado pelo taco (depende do efeito da tacada, que e escolha do agente). */
+    public Model withStickSpin(double spin) {
+        return new Model(slideDeceleration, rollDeceleration, rollFraction, ballGain, stickGain, stickAcceleration,
+            restitutionNormal, restitutionTangent, cushionInset, spin);
+    }
+
+    /**
+     * Quanto o atrito muda o giro para cada unidade que muda a velocidade
+     * enquanto a bola desliza, tirado da fracao deslizar/rolar de uma bola que
+     * comeca sem giro: ela passa a rolar quando a velocidade cai a
+     * {@code rollFraction} da inicial, e isso acontece com conversao
+     * rollFraction / (1 - rollFraction) (numa esfera macica, 5/2, fracao 5/7).
+     */
+    public double spinConversion() {
+        return rollFraction / (1 - rollFraction);
     }
 
     @Override
     public String toString() {
         return String.format("Model[slide %.0f, roll %.0f px/s2, rollFraction %.2f, ballGain %.2f, stickGain %.2f, "
-            + "stickAccel %.0f px/s2, cushion en %.2f et %.2f inset %.1f px]",
+            + "stickAccel %.0f px/s2, cushion en %.2f et %.2f inset %.1f px, stickSpin %.2f]",
             slideDeceleration, rollDeceleration, rollFraction, ballGain, stickGain, stickAcceleration,
-            restitutionNormal, restitutionTangent, cushionInset);
+            restitutionNormal, restitutionTangent, cushionInset, stickSpin);
     }
 }

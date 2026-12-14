@@ -42,6 +42,11 @@ public record Shot(int number, Path dir, Recording recording, JsonObject meta) {
         return scenario().get("speed").getAsDouble();
     }
 
+    /** Efeito vertical da tacada (b do pooltool, em raios). */
+    public double spin() {
+        return scenario().get("backspin").getAsDouble();
+    }
+
     /** Semente do sorteio da jogada, ou nula na jogada padrao. */
     public Long seed() {
         return meta.has("shot_seed") ? meta.get("shot_seed").getAsLong() : null;
@@ -57,15 +62,15 @@ public record Shot(int number, Path dir, Recording recording, JsonObject meta) {
 
     /** A intervencao desta jogada, com a forca relativa a tacada aprendida. */
     public Intervention intervention(double learnedSpeed) {
-        return new Intervention(interventionStart(), speed() / learnedSpeed);
+        return new Intervention(interventionStart(), speed() / learnedSpeed, spin());
     }
 
     /** Titulo no seletor de episodios. */
     public String title() {
         Long seed = seed();
         return seed == null
-            ? String.format("%d: jogada padrao (aprendizado), %.2f m/s", number, speed())
-            : String.format("%d: jogada sorteada, semente %d, %.2f m/s", number, seed, speed());
+            ? String.format("%d: jogada padrao (aprendizado), %.2f m/s, efeito %.2f", number, speed(), spin())
+            : String.format("%d: jogada sorteada, semente %d, %.2f m/s, efeito %.2f", number, seed, speed(), spin());
     }
 
     /** Os parametros da jogada, em linhas. */
@@ -76,8 +81,8 @@ public record Shot(int number, Path dir, Recording recording, JsonObject meta) {
         out.add(String.format("A em (%.2f, %.2f) m; B a %.2f m de A, na direcao de %.0f graus",
             sc.get("x0").getAsDouble(), sc.get("y0").getAsDouble(), sc.get("distance").getAsDouble(),
             sc.get("angle_deg").getAsDouble()));
-        out.add(String.format("tacada: %.2f m/s no impacto, efeito b = %.1f; impulso no taco a partir de t = %.3f s",
-            speed(), sc.get("backspin").getAsDouble(), interventionStart()));
+        out.add(String.format("tacada: %.2f m/s no impacto, efeito b = %.2f; impulso no taco a partir de t = %.3f s",
+            speed(), spin(), interventionStart()));
         out.add(String.format("gravacao: %d frames a %.0f fps, t de %.3f a %.3f s, em %s", recording.frames(),
             recording.fps(), recording.time(0), recording.time(recording.frames() - 1), dir));
         return out;

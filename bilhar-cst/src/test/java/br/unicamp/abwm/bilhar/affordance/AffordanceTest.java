@@ -120,7 +120,7 @@ class AffordanceTest {
             }
         }
         assertEquals(Set.of("slideDeceleration", "rollDeceleration", "rollFraction", "ballGain", "stickGain",
-            "stickAcceleration", "restitutionNormal", "restitutionTangent", "cushionInset"), found);
+            "stickAcceleration", "restitutionNormal", "restitutionTangent", "cushionInset", "stickSpin"), found);
 
         // os contatos em que a estimativa se apoiou sao os tres da gravacao, na ordem, perto da verdade de campo
         System.out.println("contatos da estimativa: " + contacts);

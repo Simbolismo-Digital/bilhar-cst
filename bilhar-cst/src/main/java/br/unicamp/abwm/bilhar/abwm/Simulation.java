@@ -290,7 +290,7 @@ public final class Simulation {
             Idea copy = e.clone();
             // os Habits e o estado de trabalho nao entram na Situation registrada
             copy.getL().removeIf(c -> Move.NAME.equals(c.getName()) || Collide.NAME.equals(c.getName())
-                || Move.STATE.equals(c.getName()) || Move.REFERENCE.equals(c.getName()) || Episode.VELOCITY.equals(c.getName()));
+                || Move.STATE.equals(c.getName()) || Move.SPIN.equals(c.getName()) || Episode.VELOCITY.equals(c.getName()));
             frame.add(copy);
         }
         Episode.append(episode, frame);

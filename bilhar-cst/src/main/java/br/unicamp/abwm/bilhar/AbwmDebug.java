@@ -1,6 +1,7 @@
 package br.unicamp.abwm.bilhar;
 
 import br.unicamp.abwm.bilhar.abwm.Comparison;
+import br.unicamp.abwm.bilhar.abwm.Experience;
 import br.unicamp.abwm.bilhar.abwm.Prediction;
 import br.unicamp.abwm.bilhar.abwm.Shot;
 import br.unicamp.abwm.bilhar.affordance.Model;
@@ -348,9 +349,8 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
     private volatile Model learned;
     /** Velocidade da jogada padrao: a forca 1 das intervencoes. */
     private volatile double learnedSpeed;
-    /** O que cada episodio observado deu para estimar, um modelo por jogada. */
-    private final List<Model> experience = new CopyOnWriteArrayList<>();
-    private final Set<Path> learnedFrom = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** O que cada episodio observado deu para estimar (o modelo e a media; a fracao mantida, uma reta no efeito). */
+    private final Experience experience = new Experience();
     private volatile Ep current;
     private final List<Ep> episodes = new CopyOnWriteArrayList<>();
 
@@ -458,9 +458,10 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
             Idea entities = Perception.perceive(CameraSensorCodelet.frameIdea(rec, 0), null);
             Idea episode = Episode.create();
             Episode.append(episode, entities);
-            ep.modelUsed = learned;
+            // o modelo da experiencia, com a fracao mantida no choque lida no efeito desta jogada
+            ep.modelUsed = experience.modelFor(ep.shot.spin());
             ep.experienceUsed = experience.size();
-            ep.prediction = Prediction.of(Episode.initial(episode), learned, ep.shot.intervention(learnedSpeed), rec.fps(), 10.0);
+            ep.prediction = Prediction.of(Episode.initial(episode), ep.modelUsed, ep.shot.intervention(learnedSpeed), rec.fps(), 10.0);
             ep.predictedChain = CausalEpisodes.build(ep.prediction.situations(), ep.prediction.model(), ep.prediction.chain());
             System.out.printf("previsao: %d Causal Episodes, tudo parado no frame %d%n",
                 ep.prediction.chain().size(), ep.prediction.situations().size() - 1);
@@ -584,22 +585,23 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
         if (learnedSpeed == 0) {
             learnedSpeed = ep.shot.speed();
         }
-        Path dir = ep.shot.dir().toAbsolutePath().normalize();
-        if (!learnedFrom.add(dir)) {
-            out.add(String.format("jogada ja aprendida: o modelo segue o de %d episodio(s)", experience.size()));
-            return out;
-        }
         java.util.Map<String, String> missing = new java.util.LinkedHashMap<>();
         Model m = Model.estimateSoFar(observed, null, null, missing);
         double r = ep.shot.speed() / learnedSpeed;
         m = m.withStickAcceleration(m.stickAcceleration() / (r * r));
-        experience.add(m);
-        learned = Model.average(experience);
-        out.add("estimado deste episodio (aceleracao do taco normalizada para a forca 1): " + m);
+        if (!experience.add(ep.shot.dir(), m, ep.shot.spin(), observed)) {
+            out.add(String.format("jogada ja aprendida: o modelo segue o de %d episodio(s)", experience.size()));
+            return out;
+        }
+        learned = experience.model();
+        out.add(String.format("estimado deste episodio, efeito %.2f (aceleracao do taco normalizada para a forca 1): %s",
+            ep.shot.spin(), m));
         if (!missing.isEmpty()) {
             out.add("  nao estimados aqui: " + String.join(", ", missing.keySet()));
         }
         out.add(String.format("modelo depois deste episodio (media de %d episodio(s)): %s", experience.size(), learned));
+        out.add(String.format("giro do taco, pares (efeito, giro) observados: %s; giro por efeito: %.2f",
+            experience.spinPairs(), experience.perEffect()));
         return out;
     }
 

@@ -163,7 +163,11 @@ public final class CausalEpisodes {
                 }
             }
         }
-        steps.sort(Comparator.comparingInt(Step::triggering).thenComparingInt(st -> st.open() ? Integer.MAX_VALUE : st.terminal()));
+        // Causal Episodes que comecam na mesma Situation sao simultaneos: entre eles a ordem nao diz nada
+        // sobre causa, e a mesma regra para a cadeia observada e a prevista (o contato antes do movimento,
+        // depois pela Entity paciente) evita que a duracao de cada um troque a ordem entre as duas (Adicional)
+        steps.sort(Comparator.comparingInt(Step::triggering).thenComparing(Step::affordance)
+            .thenComparing(Step::patient).thenComparingInt(st -> st.open() ? Integer.MAX_VALUE : st.terminal()));
         return steps;
     }
 

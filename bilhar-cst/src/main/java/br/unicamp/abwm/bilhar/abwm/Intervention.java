@@ -16,8 +16,11 @@ import br.unicamp.abwm.bilhar.affordance.Model;
  *
  * @param start    instante (s) em que o impulso comeca
  * @param strength velocidade da tacada sobre a da tacada aprendida
+ * @param spin     efeito vertical da tacada (ponto de contato do taco na bola,
+ *                 em raios: negativo para baixo, positivo para cima); decide o
+ *                 que a bola faz depois de bater em outra (Adicional)
  */
-public record Intervention(double start, double strength) {
+public record Intervention(double start, double strength, double spin) {
 
     /** O modelo com a aceleracao do taco desta intervencao. */
     public Model apply(Model learned) {

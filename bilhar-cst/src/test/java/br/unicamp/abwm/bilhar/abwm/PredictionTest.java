@@ -79,15 +79,11 @@ class PredictionTest {
     @Test
     void tacadaMaisForte() {
         Comparison c = predictAndCompare("forte");
-        // tudo o que foi previsto aconteceu, na ordem; o que a realidade tem a mais e A seguindo depois de
-        // bater em B, pelo efeito da tacada, que os Habits nao modelam
-        assertEquals(c.predicted(), c.matched(), "cada Causal Episode previsto tem par na realidade");
+        // a mesma cadeia, A seguindo depois de bater em B incluido (o giro que resta da tacada, Adicional),
+        // cada Causal Episode comecando ate 3 frames do observado
+        assertTrue(c.sameChain(), "a mesma cadeia de Causal Episodes");
         for (Comparison.Row r : c.rows()) {
-            if (r.match()) {
-                assertTrue(Math.abs(Integer.parseInt(r.triggeringDelta())) <= 3, "inicio de " + r.predicted());
-            } else {
-                assertTrue(r.observed().startsWith("red -> red.Move"), "so falta o A seguindo: " + r.observed());
-            }
+            assertTrue(Math.abs(Integer.parseInt(r.triggeringDelta())) <= 3, "inicio de " + r.predicted());
         }
     }
 
@@ -104,13 +100,13 @@ class PredictionTest {
 
     @Test
     void aForcaDaIntervencaoEscalaAAceleracaoDoTacoAoQuadrado() {
-        Intervention twice = new Intervention(0.0, 2.0);
+        Intervention twice = new Intervention(0.0, 2.0, -0.3);
         assertEquals(4 * learned.stickAcceleration(), twice.apply(learned).stickAcceleration(), 1e-9);
         // e a bola sai mais rapido: com o dobro da forca, A sai com o dobro da velocidade
         Idea initial = observe(padrao).get(0);
         double start = padrao.interventionStart();
-        double v1 = speedAfterHit(Prediction.of(initial, learned, new Intervention(start, 1.0), 30, 10));
-        double v2 = speedAfterHit(Prediction.of(initial, learned, new Intervention(start, 1.3), 30, 10));
+        double v1 = speedAfterHit(Prediction.of(initial, learned, new Intervention(start, 1.0, -0.3), 30, 10));
+        double v2 = speedAfterHit(Prediction.of(initial, learned, new Intervention(start, 1.3, -0.3), 30, 10));
         System.out.printf("A logo depois do impacto: %.0f px/s com forca 1, %.0f px/s com forca 1,3%n", v1, v2);
         assertEquals(1.3, v2 / v1, 0.1);
     }
@@ -130,13 +126,14 @@ class PredictionTest {
     @Test
     void oModeloAprendeEmCursoPelaMediaDoQueCadaEpisodioEstimou() {
         // um episodio sem tabela nao estima a tabela: ela fica so com o que os outros viram
-        Model a = new Model(500, 60, 0.8, 0.9, 1.3, 700, 0.6, 0.7, 15);
-        Model b = new Model(600, 62, 0.6, 0.8, 1.4, 720, Double.NaN, Double.NaN, Double.NaN);
+        Model a = new Model(500, 60, 0.8, 0.9, 1.3, 700, 0.6, 0.7, 15, 0.1);
+        Model b = new Model(600, 62, 0.6, 0.8, 1.4, 720, Double.NaN, Double.NaN, Double.NaN, 0.3);
         Model m = Model.average(List.of(a, b));
         assertEquals(550, m.slideDeceleration(), 1e-9);
         assertEquals(0.7, m.rollFraction(), 1e-9);
         assertEquals(0.6, m.restitutionNormal(), 1e-9, "so o episodio que bateu na tabela conta para ela");
         assertEquals(15, m.cushionInset(), 1e-9);
+        assertEquals(0.2, m.stickSpin(), 1e-9);
         // nenhum episodio estimou: segue sem estimativa, nada inventado
         assertTrue(Double.isNaN(Model.average(List.of(b)).cushionInset()));
     }
@@ -178,7 +175,7 @@ class PredictionTest {
         frame.add(border);
         Idea episode = Episode.create();
         Episode.append(episode, frame);
-        Model fast = new Model(500, 60, 0.7, 1.0, 1.3, 60000, 0.6, 0.7, 15);
+        Model fast = new Model(500, 60, 0.7, 1.0, 1.3, 60000, 0.6, 0.7, 15, 0.0);
         Simulation sim = new Simulation(Episode.initial(episode), fast, 0.0);
         // passo a passo ate A bater em B, para ver a velocidade de B logo depois do toque
         for (int k = 0; k < 20 && sim.contacts().size() < 2; k++) {

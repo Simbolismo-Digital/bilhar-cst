@@ -12,9 +12,15 @@ import br.unicamp.cst.representation.idea.Idea;
  * e o que um agente faz ao intervir (o jogador no taco, a propria bola em
  * autointervencao).
  *
- * <p>Bola: desacelera com {@code slideDeceleration} enquanto desliza (logo
- * depois de uma colisao, ate a velocidade cair a {@code rollFraction} da que
- * tinha) e com {@code rollDeceleration} rolando; para quando chega a zero.
+ * <p>Bola: tem velocidade e giro ({@link #SPIN}, a velocidade de rolamento
+ * que o giro daria). Enquanto os dois diferem, desliza: o atrito muda a
+ * velocidade em {@code slideDeceleration} por segundo, na direcao da
+ * diferenca, e o giro em {@code spinConversion} vezes isso, no sentido oposto,
+ * ate se igualarem; dai rola, freando {@code rollDeceleration}, e para em
+ * zero. Sem giro, passa a rolar com {@code rollFraction} da velocidade
+ * inicial; com giro para tras, freia mais e pode voltar; com giro para a
+ * frente, ganha velocidade; com velocidade e giro em direcoes diferentes, faz
+ * curva (Adicional).
  * Taco: acelera com {@code stickAcceleration} no sentido da ponta, enquanto
  * o impulso externo durar ({@link #STATE} igual a {@code pushed}).
  *
@@ -27,8 +33,11 @@ public final class Move implements Habit {
     public static final String DT = "dt";
     /** Characteristic inferida: rest, slide, roll ou pushed. */
     public static final String STATE = "motion";
-    /** Velocidade de referencia do deslizamento (a de logo apos a colisao). */
-    public static final String REFERENCE = "reference";
+    /**
+     * Characteristic de trabalho: o giro da bola, como a velocidade de
+     * rolamento que ele daria ({@code wx}, {@code wy}, px/s).
+     */
+    public static final String SPIN = "spin";
     public static final String REST = "rest";
     public static final String SLIDE = "slide";
     public static final String ROLL = "roll";
@@ -62,24 +71,77 @@ public final class Move implements Habit {
             return entity;
         }
 
-        if (speed <= 0) {
+        // Bola: velocidade V e giro W (a velocidade de rolamento que o giro daria). Deslizando
+        // (V diferente de W), o atrito tira a dt de V na direcao de V - W e poe c a dt em W, ate os
+        // dois se igualarem; dai rola, freando rollDeceleration (Adicional).
+        double[] w = spin(entity);
+        if (w == null) {
+            // sem giro conhecido: deslizando, nenhum; rolando, o do rolamento
+            w = SLIDE.equals(state) ? new double[] {0, 0} : new double[] {vx, vy};
+        }
+        double ux = vx - w[0];
+        double uy = vy - w[1];
+        double u = Math.hypot(ux, uy);
+        if (speed <= 0 && u <= SPIN_EPSILON) {
             return entity;
         }
-        double reference = entity.get(REFERENCE) == null ? speed : (Double) entity.get(REFERENCE).getValue();
-        if (SLIDE.equals(state) && speed <= model.rollFraction() * reference) {
-            state = ROLL;
-            setState(entity, ROLL);
+        double t = 0;
+        if (u > SPIN_EPSILON) {
+            double a = model.slideDeceleration();
+            double c = model.spinConversion();
+            // a diferenca entre velocidade e giro cai (1 + c) a por segundo
+            t = Math.min(dt, u / ((1 + c) * a));
+            double nvx = vx - a * t * ux / u;
+            double nvy = vy - a * t * uy / u;
+            translate(entity, (vx + nvx) / 2 * t, (vy + nvy) / 2 * t);
+            w[0] += c * a * t * ux / u;
+            w[1] += c * a * t * uy / u;
+            vx = nvx;
+            vy = nvy;
+            if (t < dt) {
+                // passou a rolar no meio do passo: dai em diante giro e velocidade andam juntos
+                w[0] = vx;
+                w[1] = vy;
+            }
         }
-        double a = SLIDE.equals(state) ? model.slideDeceleration() : model.rollDeceleration();
-        double next = Math.max(0.0, speed - a * dt);
-        double ux = vx / speed;
-        double uy = vy / speed;
-        translate(entity, (speed + next) / 2 * dt * ux, (speed + next) / 2 * dt * uy);
-        setVelocity(entity, next * ux, next * uy);
-        if (next == 0.0) {
-            setState(entity, REST);
+        double rest = dt - t;
+        if (rest > 0) {
+            double sp = Math.hypot(vx, vy);
+            double next = Math.max(0.0, sp - model.rollDeceleration() * rest);
+            if (sp > 0) {
+                translate(entity, (sp + next) / 2 * rest * vx / sp, (sp + next) / 2 * rest * vy / sp);
+                vx = next * vx / sp;
+                vy = next * vy / sp;
+            }
+            w[0] = vx;
+            w[1] = vy;
         }
+        setVelocity(entity, vx, vy);
+        setSpin(entity, w[0], w[1]);
+        boolean sliding = Math.hypot(vx - w[0], vy - w[1]) > SPIN_EPSILON;
+        setState(entity, sliding ? SLIDE : Math.hypot(vx, vy) > 0 ? ROLL : REST);
         return entity;
+    }
+
+    /** Diferenca (px/s) entre velocidade e giro abaixo da qual a bola rola. */
+    static final double SPIN_EPSILON = 0.5;
+
+    /** O giro da bola (px/s), ou nulo se ela ainda nao tem. */
+    public static double[] spin(Idea entity) {
+        Idea s = entity.get(SPIN);
+        return s == null ? null : new double[] {(Double) s.get("wx").getValue(), (Double) s.get("wy").getValue()};
+    }
+
+    public static void setSpin(Idea entity, double wx, double wy) {
+        Idea s = entity.get(SPIN);
+        if (s == null) {
+            s = new Idea(SPIN, "", 1);
+            s.add(new Idea("wx", 0.0, 3));
+            s.add(new Idea("wy", 0.0, 3));
+            entity.add(s);
+        }
+        s.get("wx").setValue(wx);
+        s.get("wy").setValue(wy);
     }
 
     public static String state(Idea entity) {
@@ -93,15 +155,6 @@ public final class Move implements Habit {
             entity.add(new Idea(STATE, state, 1));
         } else {
             s.setValue(state);
-        }
-    }
-
-    static void setReference(Idea entity, double speed) {
-        Idea r = entity.get(REFERENCE);
-        if (r == null) {
-            entity.add(new Idea(REFERENCE, speed, 1));
-        } else {
-            r.setValue(speed);
         }
     }
 

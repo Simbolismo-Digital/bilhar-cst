@@ -102,10 +102,13 @@ def simulate(sc: Scenario) -> pt.System:
     return system
 
 
-# Faixas da jogada aleatoria (F8). A tacada continua "stun" (backspin padrao):
-# o que varia e onde A esta, onde B esta em relacao a A e a forca da tacada.
+# Faixas da jogada aleatoria (F8 e Adicional): onde A esta, onde B esta em
+# relacao a A, a forca da tacada e o efeito vertical.
 RANDOM_SPEED = (0.7, 1.9)
 """Velocidade do taco no impacto, m/s."""
+RANDOM_SPIN = (-0.5, 0.5)
+"""Efeito vertical (b, ponto de contato do taco, em raios): para baixo a bola volta depois do
+choque, para cima ela segue; perto de -0,3, numa distancia curta, para ("stun"). Adicional."""
 RANDOM_DISTANCE = (0.25, 0.70)
 """Distancia A-B, m."""
 RANDOM_MARGIN = 0.12
@@ -156,6 +159,7 @@ def random_scenario(seed: int) -> Scenario:
             distance=float(rng.uniform(*RANDOM_DISTANCE)),
             angle_deg=float(rng.uniform(0.0, 360.0)),
             speed=float(rng.uniform(*RANDOM_SPEED)),
+            backspin=float(rng.uniform(*RANDOM_SPIN)),
         )
         if check(sc) is None:
             return sc
