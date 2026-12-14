@@ -36,16 +36,32 @@ class Scenario:
     rolling_friction: float = 0.02
     """u_r do pooltool. O padrao do pooltool (0.01) deixa B rolando por varios segundos."""
     stroke_length: float = 0.30
-    """Quanto o taco recua antes da tacada, em metros."""
-    stroke_seconds: float = 1.0
-    """Duracao do movimento do taco ate o impacto, em segundos."""
+    """Quanto o taco recua antes da tacada, em metros. Mais que isso e o taco some
+    debaixo da tabela, que e mais alta que ele na cena vista de cima."""
+    stroke_rest_seconds: float = 0.5
+    """Quanto tempo o taco fica parado, recuado, antes de comecar a tacada."""
     seed: int = 0
     """Semente do numpy usada ao criar as bolas: o pooltool sorteia a orientacao
     inicial de cada bola (a posicao das marcas na textura). Com a semente fixa
     os frames saem identicos em qualquer maquina."""
 
+    @property
+    def stroke_accel_seconds(self) -> float:
+        """Tempo em que o taco acelera do repouso ate a bola. Com aceleracao
+        constante, a velocidade no impacto e 2 * stroke_length / esse tempo;
+        ele sai de ``speed`` para o taco chegar na bola com a velocidade que a
+        fisica aplica nela (0,30 m a 1,2 m/s: 0,5 s)."""
+        return 2.0 * self.stroke_length / self.speed
+
+    @property
+    def stroke_seconds(self) -> float:
+        """Tempo de taco visivel antes do impacto: repouso mais aceleracao."""
+        return self.stroke_rest_seconds + self.stroke_accel_seconds
+
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        d["stroke_seconds"] = self.stroke_seconds
+        return d
 
 
 def build_system(sc: Scenario) -> pt.System:

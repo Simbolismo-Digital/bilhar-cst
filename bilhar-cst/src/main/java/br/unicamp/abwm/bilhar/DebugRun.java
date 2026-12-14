@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -34,8 +35,9 @@ import javax.swing.WindowConstants;
 import javax.swing.table.AbstractTableModel;
 
 /**
- * Base dos depuradores ({@link SensorDebug}, {@link PerceiveDebug}): uma unica
- * rodada da gravacao numa Mind do CST, com o {@link CameraSensorCodelet}
+ * Base dos depuradores ({@link SensorDebug}, {@link PerceiveDebug},
+ * {@link EpisodeDebug}, {@link AffordancesDebug}): uma rodada da gravacao
+ * numa Mind do CST, com o {@link CameraSensorCodelet}
  * publicando em CAMERA e um codelet observador numa memoria escolhida pela
  * subclasse. O observador so enfileira a chegada (o CST o chama na thread de
  * quem escreveu na memoria, e trabalho ali atrasaria o sensor); uma thread
@@ -45,7 +47,10 @@ import javax.swing.table.AbstractTableModel;
  * embaixo, uma tabela com rolagem, uma linha por frame, preenchida ao vivo,
  * ao lado das abas "Idea" ({@link IdeaView}), "Idea (texto)", a aba extra da
  * subclasse, se houver, e "Resumo".
- * Clicar numa linha mostra aquele frame; o botao "ao vivo" volta ao ultimo.
+ * Clicar numa linha mostra aquele frame; o botao "ao vivo" volta ao ultimo;
+ * no fim, o botao "repetir a rodada" roda tudo de novo, numa Mind nova, na
+ * mesma janela (as threads de Timer da Mind anterior ficam vivas, bug A, ate
+ * a janela fechar).
  * Sem tela, so console e o arquivo {@code build/<nome>/resumo.txt}.
  *
  * <p>Tudo vem do que o observador leu das memorias; nada vem da verdade de campo.
@@ -125,10 +130,28 @@ abstract class DebugRun<R extends DebugRun.Row> {
      * Nome de uma aba extra com uma segunda {@link IdeaView}, para a Idea de
      * {@link Row#extra()}; nulo para nao ter. A aba comeca recolhida (so a raiz
      * aberta) e e atualizada ao clicar numa linha e no fim da rodada, nao a
-     * cada frame: a Idea pode ter milhares de nos.
+     * cada frame (a Idea pode ter milhares de nos), salvo com {@link #liveUpdates()}.
      */
     String extraTab() {
         return null;
+    }
+
+    /**
+     * Ao vivo: a cada chegada, a aba extra acompanha o frame mostrado e a tabela
+     * inteira e repintada (celulas de linhas antigas podem mudar com o que
+     * chegou depois). Padrao: nao; os depuradores da F3 a F5 ficam como eram.
+     */
+    boolean liveUpdates() {
+        return false;
+    }
+
+    /** Zera o estado da subclasse antes de repetir a rodada; padrao: nada. */
+    void reset() {
+    }
+
+    /** A aba extra comeca expandida? Padrao: recolhida (o Episode da F5 tem milhares de nos). */
+    boolean extraExpanded() {
+        return false;
     }
 
     abstract List<String> summary(List<R> rows, Recording rec, CameraSensorCodelet sensor, long elapsed);
@@ -148,7 +171,11 @@ abstract class DebugRun<R extends DebugRun.Row> {
         return sb.toString();
     }
 
-    /** Roda a depuracao com os argumentos da linha de comando. */
+    /**
+     * Roda a depuracao com os argumentos da linha de comando. Com janela, no
+     * fim de cada rodada o botao "repetir a rodada" roda tudo de novo, numa
+     * Mind nova, na mesma janela; fechar a janela encerra.
+     */
     void run(String[] args) throws InterruptedException {
         Path dir = Path.of("src/test/resources/recordings/padrao");
         boolean noWindow = false;
@@ -168,17 +195,34 @@ abstract class DebugRun<R extends DebugRun.Row> {
             dir, rec.frames(), rec.width(), rec.height(), rec.fps(), rec.time(0), rec.time(rec.frames() - 1));
         System.out.println(header);
 
-        Mind mind = new Mind();
-        MemoryObject camera = mind.createMemoryObject(CameraSensorCodelet.MEMORY);
-        CameraSensorCodelet sensor = new CameraSensorCodelet(rec);
-        sensor.addOutput(camera);
-        MemoryObject watched = wire(mind, camera);
-
         boolean window = !noWindow && !GraphicsEnvironment.isHeadless();
         Viewer viewer = window ? new Viewer(rec.width(), rec.height(), header) : null;
         if (!window) {
             System.out.println("sem janela (" + (noWindow ? "--no-window" : "ambiente sem tela") + "): so console");
         }
+        while (true) {
+            round(rec, header, viewer);
+            if (viewer == null) {
+                // Os codelets do CST usam java.util.Timer, cuja thread nao e daemon
+                // (bug A em BUGS_CST.md): sem isto a JVM ficaria viva depois do fim.
+                System.exit(0);
+            }
+            System.out.println("feche a janela para sair, ou clique em \"repetir a rodada\"");
+            viewer.awaitReplay();
+            reset();
+            viewer.restart(header);
+            System.out.println();
+            System.out.println("=== nova rodada ===");
+        }
+    }
+
+    /** Uma rodada: Mind nova, sensor do primeiro ao ultimo frame, resumo. */
+    private void round(Recording rec, String header, Viewer viewer) throws InterruptedException {
+        Mind mind = new Mind();
+        MemoryObject camera = mind.createMemoryObject(CameraSensorCodelet.MEMORY);
+        CameraSensorCodelet sensor = new CameraSensorCodelet(rec);
+        sensor.addOutput(camera);
+        MemoryObject watched = wire(mind, camera);
 
         List<R> rows = new CopyOnWriteArrayList<>();
         BlockingQueue<Arrival> arrivals = new LinkedBlockingQueue<>();
@@ -266,11 +310,6 @@ abstract class DebugRun<R extends DebugRun.Row> {
 
         if (viewer != null) {
             viewer.finished(summary);
-            System.out.println("feche a janela para sair");
-        } else {
-            // Os codelets do CST usam java.util.Timer, cuja thread nao e daemon
-            // (bug A em BUGS_CST.md): sem isto a JVM ficaria viva depois do fim.
-            System.exit(0);
         }
     }
 
@@ -280,13 +319,15 @@ abstract class DebugRun<R extends DebugRun.Row> {
         private final JPanel canvas;
         private final BufferedImage image;
         private final IdeaView ideaView = new IdeaView();
-        private final IdeaView extraView = extraTab() == null ? null : new IdeaView(false);
+        private final IdeaView extraView = extraTab() == null ? null : new IdeaView(extraExpanded());
         private final JTextArea ideaText;
         private final JTextArea summaryText;
         private final JTabbedPane tabs;
         private final JLabel status;
         private final JTable table;
         private final RowsModel model = new RowsModel();
+        private final JButton replay = new JButton("repetir a rodada");
+        private final Semaphore replayRequests = new Semaphore(0);
 
         Viewer(int width, int height, String header) {
             image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -339,9 +380,17 @@ abstract class DebugRun<R extends DebugRun.Row> {
                     showExtra(model.get(model.getRowCount() - 1));
                 }
             });
+            replay.setEnabled(false);
+            replay.addActionListener(e -> {
+                replay.setEnabled(false);
+                replayRequests.release();
+            });
+            JPanel buttons = new JPanel();
+            buttons.add(replay);
+            buttons.add(live);
             JPanel top = new JPanel(new BorderLayout());
             top.add(status, BorderLayout.CENTER);
-            top.add(live, BorderLayout.EAST);
+            top.add(buttons, BorderLayout.EAST);
 
             JSplitPane main = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(canvas), bottom);
             main.setResizeWeight(0.6);
@@ -360,9 +409,15 @@ abstract class DebugRun<R extends DebugRun.Row> {
         void received(R row) {
             SwingUtilities.invokeLater(() -> {
                 model.add(row);
+                if (liveUpdates() && model.getRowCount() > 1) {
+                    model.fireTableRowsUpdated(0, model.getRowCount() - 2);
+                }
                 if (table.getSelectedRow() < 0) {
                     int last = model.getRowCount() - 1;
                     display(row, last);
+                    if (liveUpdates()) {
+                        showExtra(row);
+                    }
                     table.scrollRectToVisible(table.getCellRect(last, 0, true));
                 }
             });
@@ -383,8 +438,13 @@ abstract class DebugRun<R extends DebugRun.Row> {
         }
 
         private void showExtra(R row) {
-            if (extraView != null && row.extra() != null) {
+            if (extraView == null) {
+                return;
+            }
+            if (row.extra() != null) {
                 extraView.show(row.extra(), row.extraCaption());
+            } else {
+                extraView.clear(row.extraCaption());
             }
         }
 
@@ -394,9 +454,35 @@ abstract class DebugRun<R extends DebugRun.Row> {
                 summaryText.setText(String.join("\n", summary));
                 tabs.setTitleAt(tabs.getTabCount() - 1, "Resumo (fim)");
                 if (model.getRowCount() > 0) {
-                    showExtra(model.get(model.getRowCount() - 1));
+                    int shown = table.getSelectedRow() >= 0 ? table.getSelectedRow() : model.getRowCount() - 1;
+                    showExtra(model.get(shown));
                 }
+                replay.setEnabled(true);
             });
+        }
+
+        /** Espera o clique em "repetir a rodada". */
+        void awaitReplay() throws InterruptedException {
+            replayRequests.acquire();
+        }
+
+        /** Limpa a janela para uma rodada nova. */
+        void restart(String header) throws InterruptedException {
+            try {
+                SwingUtilities.invokeAndWait(() -> {
+                    table.clearSelection();
+                    model.clear();
+                    frame.setTitle(windowTitle());
+                    summaryText.setText(header + "\n(rodando...)");
+                    tabs.setTitleAt(tabs.getTabCount() - 1, "Resumo");
+                    status.setText(" ");
+                    if (extraView != null) {
+                        extraView.clear("");
+                    }
+                });
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw new IllegalStateException(e.getCause());
+            }
         }
     }
 
@@ -411,6 +497,11 @@ abstract class DebugRun<R extends DebugRun.Row> {
 
         R get(int i) {
             return rows.get(i);
+        }
+
+        void clear() {
+            rows.clear();
+            fireTableDataChanged();
         }
 
         @Override

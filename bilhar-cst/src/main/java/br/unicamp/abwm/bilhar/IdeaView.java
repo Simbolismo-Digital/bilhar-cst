@@ -134,6 +134,13 @@ public final class IdeaView extends JPanel {
     }
 
     /** Mostra a Idea com a raiz selecionada: a arvore toda expandida, ou so a raiz aberta, conforme o construtor. */
+    /** Esvazia a arvore e os campos, deixando so a legenda. */
+    public void clear(String caption) {
+        title.setText(" " + caption);
+        tree.setModel(new DefaultTreeModel(null));
+        fields.setRowCount(0);
+    }
+
     public void show(Idea idea, String caption) {
         title.setText(" " + caption);
         DefaultMutableTreeNode root = build(idea, Collections.newSetFromMap(new IdentityHashMap<>()));
@@ -253,6 +260,10 @@ public final class IdeaView extends JPanel {
         }
         if (v.getClass().isArray()) {
             return v.getClass().getComponentType().getSimpleName() + "[" + Array.getLength(v) + "]";
+        }
+        if (v instanceof Idea i) {
+            // um Link: a Idea apontada, pelo nome (no CST 1.6.1 a propria Idea implementa Habit)
+            return "-> " + i.getName() + " (id " + i.getId() + ")";
         }
         if (v instanceof Habit) {
             return "Habit " + v.getClass().getSimpleName();

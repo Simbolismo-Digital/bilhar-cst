@@ -177,7 +177,7 @@ class EpisodeTest {
             }
         }
         assertTrue(checked > 40, "velocidades comparadas: " + checked);
-        assertTrue(stickChecked > 20, "velocidades do taco comparadas: " + stickChecked);
+        assertTrue(stickChecked > 8, "velocidades do taco comparadas: " + stickChecked);
         double stickSpeed = Math.hypot(stickVx, stickVy) / stickChecked;
         double stickTruthSpeed = Math.hypot(stickTruthVx, stickTruthVy) / stickChecked;
         assertEquals(stickTruthSpeed, stickSpeed, stickTruthSpeed * 0.1,

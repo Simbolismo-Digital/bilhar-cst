@@ -8,7 +8,7 @@ Referência: CST no commit `d1b727fa3b1830bd85add417956fcd091f53ebdd`. Caminhos 
 
 ```
 javac -d /tmp/repro -cp cst-1.6.1.jar docs/bugs-cst/*.java
-java -cp /tmp/repro:cst-1.6.1.jar:<logback e slf4j> ReproTimer   # idem ReproHabit, ReproComparator, ReproStatic, ReproPrint, ReproIds
+java -cp /tmp/repro:cst-1.6.1.jar:<logback e slf4j> ReproTimer   # idem ReproHabit, ReproComparator, ReproStatic, ReproPrint, ReproIds, ReproScope
 ```
 
 Todas foram executadas com o jar publicado na F0 e o resultado está transcrito em cada registro.
@@ -57,6 +57,13 @@ Todas foram executadas com o jar publicado na F0 e o resultado está transcrito 
 - **Reprodução:** `ReproIds`. Saída: `800000 Ideas em 4 threads: 248974 ids repetidos`.
 - **Impacto:** nenhum até a F4: todas as Ideas nascem na thread do sensor (sensor e percepção em publish/subscribe). A partir da F5, qualquer codelet em laço próprio criando Ideas em paralelo gera ids duplicados, e `toStringFull(true)` e a `IdeaView` passam a confundir nós. Contorno: criar Ideas numa única thread, ou sincronizar a criação no projeto.
 
+### G. [F6] Todo Link (Idea cujo valor é outra Idea) sai com escopo 2, lei
+
+- **Onde:** `representation/idea/Idea.java:43`: `Idea implements Category,Habit`; `Idea.java:224`: `guessScope` devolve 2 para todo valor que seja `Category` ou `Habit`; `getScope()` (linha 642) só chama `guessScope`.
+- **Sintoma:** uma Idea tipo 2 (Link) cujo valor é outra Idea, como o `agent` do `Collide`, sai com escopo 2 (lei), embora `isHabit()` diga false. O escopo de lei devia ser de affordances e categorias, não de referências.
+- **Reprodução:** `ReproScope`. Saída: `Link: tipo=2 escopo=2 isHabit=false`; `Property: tipo=1 escopo=1`; `Idea instanceof Habit: true, instanceof Category: true`.
+- **Impacto:** na F6, o Link para o agente e o Link para a Entity, na aba "Affordances" do `./run affordances`, aparecem como lei. Nada no projeto decide pelo escopo; o teste da F6 confere o escopo 2 dos Habits, mas também cobra `isHabit()`, categoria Action e tipo 17, que distinguem um Habit de um Link. Contorno: não usar `getScope()` para separar affordances de referências.
+
 ## Comportamentos que não são bugs, mas pegam
 
 - **`timeStep` é atraso a partir do fim do ciclo, não período.** `Codelet.java:957-958` agenda o próximo ciclo `timeStep` ms depois de terminar o atual; o tempo do `proc()` se soma ao período. O `CameraSensorCodelet` compensa recalculando o `timeStep` a cada ciclo (decisão `[F3]` da cadência).
@@ -65,4 +72,4 @@ Todas foram executadas com o jar publicado na F0 e o resultado está transcrito 
 
 ## Situação
 
-Os bugs A a D foram registrados durante a F3, e E e F durante a F4. O Rei mandou seguir para a F4 sem decisão sobre eles; a F4 contorna o que a alcança: o habit de percepção nunca sai da memória (B), nenhum codelet chama `toStringFull`, `equals` ou `equivalent` (D), a impressão usa `toStringFull(true)` (E) e todas as Ideas nascem na thread do sensor (F). As opções continuam: levar ao Gudwin com as reproduções, contornar onde for preciso, ou as duas coisas.
+Os bugs A a D foram registrados durante a F3, E e F durante a F4, e G durante a F6. O Rei mandou seguir para a F4 sem decisão sobre eles; a F4 contorna o que a alcança: o habit de percepção nunca sai da memória (B), nenhum codelet chama `toStringFull`, `equals` ou `equivalent` (D), a impressão usa `toStringFull(true)` (E) e todas as Ideas nascem na thread do sensor (F). As opções continuam: levar ao Gudwin com as reproduções, contornar onde for preciso, ou as duas coisas.

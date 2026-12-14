@@ -9,7 +9,7 @@ Um `Habit` de percepção (`PerceptionHabit`), executado por um `HabitExecutione
 | Classes | `perception/PixelClass`, `Segmenter`, `Component`, `Perception`, `PerceptionHabit` |
 | Memórias | entrada `CAMERA` e `ENTITIES` (realimentada), habits em `PerceptionHabits`, saída `ENTITIES` |
 | Erro de posição das bolas | pior caso 0,32 px nos 125 frames (limite do plano: 1 px) |
-| Taco | ponta visível a no máximo 1,14 px do eixo registrado; ângulo com erro abaixo de 1 grau; presente só nos 30 frames antes do impacto |
+| Taco | ponta visível a no máximo 1,53 px do eixo registrado; ângulo com erro abaixo de 1 grau; presente só nos 30 frames antes do impacto |
 | Identidade | A, B e borda com o mesmo nome do primeiro ao último frame, inclusive no contato A e B; taco com um nome só |
 | Custo | 5,8 ms por frame; na Mind, a cadência do sensor fica em 33,5 ms |
 | Testes | 4 em `PerceptionTest` e 3 em `PerceptionSyntheticTest`, todos passando; suíte inteira com 17 testes |

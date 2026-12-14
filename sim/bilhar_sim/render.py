@@ -1,9 +1,10 @@
 """Renderizacao offscreen dos frames, com o taco animado antes da tacada.
 
 O FrameStepper do pooltool nao anima o taco (comeca no impacto). Aqui o
-taco recua ``stroke_length`` e avanca ate a bola durante ``stroke_seconds``,
-e os frames comecam nesse recuo: t < 0 e o taco em movimento, t = 0 o
-impacto. Alem da imagem, cada frame traz a projecao em pixels do centro das
+taco fica recuado ``stroke_length`` durante ``stroke_rest_seconds`` e depois
+acelera do repouso ate a bola, chegando nela com ``speed``, a velocidade que
+a fisica aplica na bola. Os frames comecam nesse recuo: t < 0 e o taco
+parado ou em movimento, t = 0 o impacto. Alem da imagem, cada frame traz a projecao em pixels do centro das
 bolas e das duas pontas do taco, lida direto da cena 3D, para a verdade de
 campo.
 """
@@ -115,11 +116,20 @@ def _get_stepper() -> _StrokeFrameStepper:
 
 def render_frames(system: System, sc: Scenario, rc: RenderConfig):
     """Gera os frames do sistema ja simulado. Um gerador de FrameRecord."""
+    # Taco parado, recuado L, durante stroke_rest_seconds; depois acelera do
+    # repouso ate a bola: x(t) = L (1 - (t'/T')^2), com t' contado do fim do
+    # repouso e T' = 2L/V0. Velocidade no impacto 2L/T' = V0 (speed), para
+    # qualquer --speed: L = 0,3 m e V0 = 1,2 m/s dao T' = 0,5 s.
     n = max(2, int(sc.stroke_seconds * 30) + 1)
-    stroke = StrokeRecording(
-        positions=[float(v) for v in np.linspace(sc.stroke_length, 0.0, n)],
-        times=[float(v) for v in np.linspace(0.0, sc.stroke_seconds, n)],
-    )
+    times = np.linspace(0.0, sc.stroke_seconds, n)
+    moving = sc.stroke_accel_seconds
+    positions = []
+    for tt in times:
+        if tt <= sc.stroke_rest_seconds:
+            positions.append(float(sc.stroke_length))
+        else:
+            positions.append(float(sc.stroke_length * (1.0 - ((tt - sc.stroke_rest_seconds) / moving) ** 2)))
+    stroke = StrokeRecording(positions=positions, times=[float(tt) for tt in times])
     stepper = _get_stepper()
     iterator, frames = stepper.iterator(system, (rc.width, rc.height), rc.fps, stroke)
     texture = get_graphics_texture()

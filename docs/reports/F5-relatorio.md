@@ -10,7 +10,7 @@ Um `Habit` (`EpisodeHabit`), executado por um `HabitExecutionerCodelet` do CST, 
 | Memórias | entrada `ENTITIES` e `EPISODE` (realimentada), habits em `EpisodeHabits`, saída `EPISODE` |
 | Episode | Idea tipo 4 (categoria Episode), 125 Situations `situation[0]` a `situation[124]`, `start` -0,99 s, `end` 3,143 s |
 | Situation | Idea tipo 0, categoria Situation, com `index`, `t`, `role` e as Entities clonadas, cada uma com `velocity` (`vx`, `vy`, `speed`, em px/s) |
-| Velocidade contra a verdade de campo | bolas: 43 intervalos de movimento contínuo, razão média percebida/verdade 0,997, pior desvio 8,2%, escala medida 304 px/m; taco: média da tacada 92,9 px/s percebida contra 91,5 na verdade, direção com 0,6 grau de desvio |
+| Velocidade contra a verdade de campo | bolas: 43 intervalos de movimento contínuo, razão média percebida/verdade 0,997, pior desvio 8,2%, escala medida 304 px/m; taco: média da tacada 188,2 px/s percebida contra 188,6 na verdade, direção com 0,5 grau de desvio |
 | Testes | 5 em `EpisodeTest`, todos passando; suíte inteira com 22 testes |
 
 ## A estrutura
@@ -42,7 +42,7 @@ As Situations levam índice entre colchetes de propósito: é por ele que o comp
 
 ## Velocidade
 
-Para cada Entity de uma Situation, a velocidade é a diferença de posição para a Entity de mesmo nome na Situation anterior dividida pelo intervalo de tempo, em pixels por segundo (a percepção trabalha em pixels; a câmera não tem pose registrada, limitação da F3). O ponto de referência é a ponta quando a Entity tem uma (o taco entra no quadro aos poucos, e o centroide da parte visível anda menos que ele), senão o centro. Zero na Situation inicial e para quem não tinha par. O teste confere a definição em todos os pares de Situations e compara com a verdade de campo nos intervalos de movimento contínuo: direção dentro de 15 graus e módulo dentro de 25% da média das velocidades nos dois extremos do intervalo, com a escala pixels por metro medida da própria gravação. Medido: razão média 0,997 e pior desvio 8,2%. Para o taco, a ponta percebida é um pixel inteiro e a diferença de um frame tem ruído de uns 30 px/s; por frame o teste só exige um limite largo, e a média dos 28 intervalos da tacada bate com a verdade de campo: 92,9 px/s contra 91,5, direção com 0,6 grau de desvio.
+Para cada Entity de uma Situation, a velocidade é a diferença de posição para a Entity de mesmo nome na Situation anterior dividida pelo intervalo de tempo, em pixels por segundo (a percepção trabalha em pixels; a câmera não tem pose registrada, limitação da F3). O ponto de referência é a ponta quando a Entity tem uma (o taco entra no quadro aos poucos, e o centroide da parte visível anda menos que ele), senão o centro. Zero na Situation inicial e para quem não tinha par. O teste confere a definição em todos os pares de Situations e compara com a verdade de campo nos intervalos de movimento contínuo: direção dentro de 15 graus e módulo dentro de 25% da média das velocidades nos dois extremos do intervalo, com a escala pixels por metro medida da própria gravação. Medido: razão média 0,997 e pior desvio 8,2%. Para o taco, a ponta percebida é um pixel inteiro e a diferença de um frame tem ruído de uns 30 px/s; por frame o teste só exige um limite largo, e a média dos 13 intervalos da tacada bate com a verdade de campo: 188,2 px/s contra 188,6, direção com 0,5 grau de desvio.
 
 Dois efeitos ficam registrados em `DECISOES.md` e fora da comparação:
 

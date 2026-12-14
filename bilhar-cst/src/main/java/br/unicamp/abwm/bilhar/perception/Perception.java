@@ -16,7 +16,8 @@ import java.util.List;
  * {@code position} com as QualityDimensions {@code x} e {@code y} em pixels
  * (centro de pixel), {@code size} em pixels e {@code box} (x0, y0, x1, y1).
  * O taco traz ainda {@code tip} (ponta visivel, o extremo mais afastado da
- * borda da imagem) e {@code angle} (graus, eixo principal).
+ * borda da imagem) e {@code angle} (graus, eixo principal); a borda traz
+ * {@code inner}, a caixa do pano, seu contorno interno.
  *
  * <p>Identidade entre frames: cada Entity recebe um nome {@code e<k>} na
  * primeira vez que aparece e o mantem enquanto houver, no frame seguinte,
@@ -35,6 +36,7 @@ public final class Perception {
     public static final String BOX = "box";
     public static final String TIP = "tip";
     public static final String ANGLE = "angle";
+    public static final String INNER = "inner";
     public static final String NEXT_ID = "nextId";
 
     public static final String RED = "red";
@@ -54,7 +56,7 @@ public final class Perception {
     private Perception() { }
 
     /** Uma Entity percebida, antes de virar Idea. */
-    record Entity(String color, Component c, double[] tip, Double angle) { }
+    record Entity(String color, Component c, double[] tip, Double angle, Component inner) { }
 
     /**
      * Percebe um frame. {@code previous} e a Idea {@code entities} do frame
@@ -84,18 +86,19 @@ public final class Perception {
                     continue;
                 }
                 if (c.pixelClass == PixelClass.RED) {
-                    found.add(new Entity(RED, c, null, null));
+                    found.add(new Entity(RED, c, null, null, null));
                 } else if (c.pixelClass == PixelClass.LIGHT) {
                     if (c.extent() > STICK_EXTENT) {
-                        found.add(new Entity(STICK, c, visibleTip(c, w, h), angleDegrees(c)));
+                        found.add(new Entity(STICK, c, visibleTip(c, w, h), angleDegrees(c), null));
                     } else {
-                        found.add(new Entity(WHITE, c, null, null));
+                        found.add(new Entity(WHITE, c, null, null, null));
                     }
                 }
             }
         }
         if (border != null) {
-            found.add(new Entity(BORDER, border, null, null));
+            // A borda leva a caixa do pano como seu contorno interno: e a linha de onde as bolas voltam.
+            found.add(new Entity(BORDER, border, null, null, cloth));
         }
 
         // identidade: parear com as Entities do frame anterior, mesma cor, vizinho mais proximo
@@ -177,6 +180,14 @@ public final class Perception {
         }
         if (e.angle() != null) {
             entity.add(new Idea(ANGLE, e.angle(), 1));
+        }
+        if (e.inner() != null) {
+            Idea inner = new Idea(INNER, "", 1);
+            inner.add(new Idea("x0", e.inner().x0, 3));
+            inner.add(new Idea("y0", e.inner().y0, 3));
+            inner.add(new Idea("x1", e.inner().x1, 3));
+            inner.add(new Idea("y1", e.inner().y1, 3));
+            entity.add(inner);
         }
         return entity;
     }
