@@ -42,6 +42,7 @@ Três episódios no `./run`: a jogada padrão, com uma aba por fase, e duas joga
 ## Como rodar
 
 ```
+./run                     # o mesmo que ./run complete: a sessao do abwm com as abas de todas as fases (Sensor, Idea, Episode, Affordances, Causal Episodes observados e previstos, Resumo)
 ./run bilhar              # simula a tacada e abre o visualizador 3D do pooltool
 ./run bilhar --speed 1.5 --angle 40
 ./run gravar              # regenera a gravação padrão (frames + verdade de campo)
@@ -51,7 +52,6 @@ Três episódios no `./run`: a jogada padrão, com uma aba por fase, e duas joga
 ./run affordances         # uma rodada com sensor, percepcao, Episode e affordances (F6): Move e Collide que agiram em cada frame, ao vivo
 ./run causal              # uma rodada com sensor, percepcao, Episode e Causal Episodes (F7): a cadeia refeita a cada frame, ao vivo
 ./run abwm                # previsao x realidade (F8): jogada padrao e, a cada clique, uma jogada sorteada prevista e comparada
-./run                     # o mesmo que ./run complete: a sessao do abwm com as abas de todas as fases (Sensor, Idea, Episode, Affordances, Causal Episodes observados e previstos, Resumo)
 ./run test                # testes do bilhar-cst sobre a gravação
 ./run setup               # so prepara o ambiente
 ```
