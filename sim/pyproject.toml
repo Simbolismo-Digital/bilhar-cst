@@ -1,0 +1,30 @@
+[project]
+name = "bilhar-sim"
+version = "0.1.0"
+description = "Mundo do bilhar da squad ABWM: cena do artigo simulada e renderizada com o pooltool"
+requires-python = ">=3.10,<3.15"
+dependencies = [
+    "pooltool-billiards==1.0.1",
+    "numpy>=1.26",
+    "pillow>=10",
+]
+
+[project.scripts]
+bilhar-sim = "bilhar_sim.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["bilhar_sim"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
+# O pooltool exige um build de desenvolvimento do Panda3D 1.11 no Linux e no
+# Windows, publicado so no archive do projeto. Este indice e consultado antes
+# do PyPI; na pratica so o panda3d vem daqui.
+[[tool.uv.index]]
+name = "panda3d-archive"
+url = "https://archive.panda3d.org/"

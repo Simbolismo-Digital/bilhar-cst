@@ -1,0 +1,99 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+application {
+    // Depuracao do sensor (F3): ./run sensor, ou ./gradlew run --args="--no-window"
+    mainClass = 'br.unicamp.abwm.bilhar.SensorDebug'
+    // A janela guarda os 125 frames recebidos (uns 290 MB) para a tabela de resumo.
+    applicationDefaultJvmArgs = ['-Xmx2g']
+}
+
+// Depuracao da percepcao (F4): ./run perceive, ou ./gradlew perceive --args="--no-window"
+// Depuracao do Episode (F5): ./run episode, ou ./gradlew episode --args="--no-window"
+// Depuracao das affordances (F6): ./run affordances, ou ./gradlew affordances --args="--no-window"
+// Depuracao dos Causal Episodes (F7): ./run causal, ou ./gradlew causal --args="--no-window"
+// ABWM (F8): ./run abwm, ou ./gradlew abwm --args="--sim '...' --sim-dir ../sim [--no-window --novos N]"
+// Completo (todas as abas sobre a sessao do ABWM): ./run, ou ./gradlew complete --args="..." (os do abwm)
+tasks.register('complete', JavaExec) {
+    group = 'application'
+    description = 'Completo: a sessao do ABWM com as abas de todas as fases (CompleteDebug)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.CompleteDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+tasks.register('episode', JavaExec) {
+    group = 'application'
+    description = 'Uma rodada da gravacao com sensor, percepcao e Episode; mostra a Situation de cada frame'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.EpisodeDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+tasks.register('abwm', JavaExec) {
+    group = 'application'
+    description = 'F8: ABWM, previsao x realidade em jogadas sorteadas (AbwmDebug)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.AbwmDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+tasks.register('causal', JavaExec) {
+    group = 'application'
+    description = 'Depuracao F7: Causal Episodes, ao vivo (CausalDebug)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.CausalDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+tasks.register('affordances', JavaExec) {
+    group = 'application'
+    description = 'Depuracao F6: Habits Move e Collide que agiram em cada frame, ao vivo (AffordancesDebug)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.AffordancesDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+tasks.register('perceive', JavaExec) {
+    group = 'application'
+    description = 'Uma rodada da gravacao com sensor e percepcao; mostra as Entities de cada frame'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.PerceiveDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
+group = 'br.unicamp.abwm'
+version = '0.1.0-SNAPSHOT'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+repositories {
+    // O CST e consumido a partir do repositorio Maven local, gerado por
+    // `./gradlew publishToMavenLocal` no clone do CST (ver F0_AMBIENTE.md).
+    mavenLocal()
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+}
+
+dependencies {
+    // build.gradle do CST declara version = '1.6.1' mesmo no commit da tag 1.6.2.
+    implementation 'com.github.CST-Group:cst:1.6.1'
+    // Leitura de meta.json e truth.json das gravacoes (ja vem pelo CST, fixado aqui de proposito).
+    implementation 'com.google.code.gson:gson:2.10.1'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}

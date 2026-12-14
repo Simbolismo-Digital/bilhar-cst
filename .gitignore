@@ -1,2 +1,7 @@
 .tlixir-worktrees/
 .tlixir-workspaces/
+.cache/
+sim/.venv/
+sim/.venv-*/
+__pycache__/
+*.pyc

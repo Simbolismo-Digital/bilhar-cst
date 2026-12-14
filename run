@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# Ponto de entrada do projeto. Instala o asdf se preciso, instala as
+# ferramentas de .tool-versions (java, uv), prepara o simulador Python,
+# publica o CST no Maven local e roda.
+#
+#   ./run bilhar [--speed m/s] [--distance m] [--angle graus] [--backspin b]
+#                simula a tacada e abre o visualizador 3D do pooltool
+#   ./run gravar [--fps n] [--width px] [--height px] [--camera m] [opcoes da tacada]
+#                simula, renderiza e grava frames + verdade de campo em
+#                bilhar-cst/src/test/resources/recordings/padrao
+#   ./run sensor [--no-window]
+#                uma rodada da gravacao numa Mind do CST: o sensor publica
+#                cada frame na memoria CAMERA e uma janela mostra o que chega
+#   ./run perceive [--no-window]
+#                uma rodada com sensor e percepcao (F4): as Entities de cada
+#                frame desenhadas sobre a imagem e a Idea de ENTITIES na janela
+#   ./run episode [--no-window]
+#                uma rodada com sensor, percepcao e Episode (F5): a Situation
+#                de cada frame, com as velocidades, e o Episode em EPISODE
+#   ./run affordances [--no-window]
+#                uma rodada com sensor, percepcao, Episode e affordances
+#                (F6): Move e Collide que agiram em cada frame, ao vivo, e
+#                de onde sai cada parametro estimado do Episode
+#   ./run causal [--no-window]
+#                uma rodada com sensor, percepcao, Episode e Causal Episodes
+#                (F7): a cadeia de Causal Episodes refeita a cada frame
+#   ./run abwm [--seed N]
+#                F8: previsao x realidade; episodio 1 e a jogada padrao,
+#                cada "novo episodio" sorteia uma jogada, preve e compara
+#   ./run complete [--seed N]   (ou so ./run)
+#                a sessao do abwm com as abas de todas as fases: Sensor,
+#                Idea, Episode, Affordances, Causal Episodes (observados e
+#                previstos) e Resumo
+#   ./run test   testes do bilhar-cst
+#   ./run setup  so prepara o ambiente
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ASDF_VERSION="v0.20.2"
+CST_REPO="https://github.com/CST-Group/cst.git"
+CST_COMMIT="d1b727fa3b1830bd85add417956fcd091f53ebdd"
+CST_VERSION="1.6.1"
+RECORDING="$ROOT/bilhar-cst/src/test/resources/recordings/padrao"
+
+# O venv do simulador e por maquina: o worktree pode estar montado em mais de
+# uma (a do Rei e o container), e um unico sim/.venv no disco compartilhado
+# era recriado por cada "uv sync" de um lado, apagando o cache do numba do
+# outro, que mora dentro do pacote; dai cada "novo episodio" recompilava o
+# pooltool (10 a 20 s).
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$ROOT/sim/.venv-$(hostname -s | tr -c 'A-Za-z0-9._-\n' '_')}"
+export ASDF_DATA_DIR="${ASDF_DATA_DIR:-$HOME/.asdf}"
+export PATH="$ASDF_DATA_DIR/bin:$ASDF_DATA_DIR/shims:$PATH"
+M2_REPO="${M2_REPO:-$HOME/.m2/repository}"
+# Explicito porque, sem entrada em /etc/passwd para o uid, a JVM resolve
+# user.home como "?" e o Gradle criaria um diretorio "?" no projeto.
+export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+GRADLE_FLAGS=(--console=plain -q "-Dmaven.repo.local=$M2_REPO")
+
+log() { printf '[run] %s\n' "$*" >&2; }
+die() { log "erro: $*"; exit 1; }
+
+usage() {
+  sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+}
+
+ensure_asdf() {
+  if command -v asdf >/dev/null 2>&1; then
+    return
+  fi
+  local os arch
+  case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    *) die "sistema nao suportado: $(uname -s)" ;;
+  esac
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    arm64|aarch64) arch=arm64 ;;
+    *) die "arquitetura nao suportada: $(uname -m)" ;;
+  esac
+  local url="https://github.com/asdf-vm/asdf/releases/download/${ASDF_VERSION}/asdf-${ASDF_VERSION}-${os}-${arch}.tar.gz"
+  log "instalando asdf ${ASDF_VERSION} em $ASDF_DATA_DIR/bin"
+  mkdir -p "$ASDF_DATA_DIR/bin"
+  curl -fsSL "$url" | tar xz -C "$ASDF_DATA_DIR/bin"
+  command -v asdf >/dev/null 2>&1 || die "asdf nao ficou no PATH"
+}
+
+ensure_tools() {
+  cd "$ROOT"
+  while read -r plugin _version; do
+    [[ -z "$plugin" || "$plugin" == \#* ]] && continue
+    if ! asdf plugin list 2>/dev/null | grep -qx "$plugin"; then
+      log "adicionando plugin asdf: $plugin"
+      asdf plugin add "$plugin"
+    fi
+  done < .tool-versions
+  log "asdf install (.tool-versions)"
+  asdf install
+  JAVA_HOME="$(asdf where java)"
+  export JAVA_HOME
+  export PATH="$JAVA_HOME/bin:$PATH"
+  log "java: $("$JAVA_HOME/bin/java" -version 2>&1 | head -1)"
+  log "uv: $(uv --version)"
+}
+
+ensure_sim() {
+  # uv baixa o Python de sim/.python-version e instala o pooltool (com o
+  # build de desenvolvimento do Panda3D, do archive do projeto) em sim/.venv.
+  log "uv sync (simulador)"
+  (cd "$ROOT/sim" && uv sync -q)
+}
+
+ensure_cst() {
+  local jar="$M2_REPO/com/github/CST-Group/cst/$CST_VERSION/cst-$CST_VERSION.jar"
+  if [[ -f "$jar" ]]; then
+    return
+  fi
+  local dir="$ROOT/.cache/cst"
+  if [[ ! -d "$dir/.git" ]]; then
+    log "clonando CST em $dir"
+    mkdir -p "$ROOT/.cache"
+    git clone -q "$CST_REPO" "$dir"
+  fi
+  git -C "$dir" fetch -q origin
+  git -C "$dir" checkout -q "$CST_COMMIT"
+  log "publicando CST $CST_COMMIT no Maven local ($M2_REPO), leva uns minutos"
+  (cd "$dir" && ./gradlew "${GRADLE_FLAGS[@]}" -x test publishToMavenLocal)
+  [[ -f "$jar" ]] || die "CST nao apareceu em $jar"
+}
+
+setup_java() {
+  ensure_asdf
+  ensure_tools
+  ensure_cst
+}
+
+setup_sim() {
+  ensure_asdf
+  ensure_tools
+  ensure_sim
+}
+
+# sem argumentos: a versao completa
+cmd="${1:-complete}"
+[[ $# -gt 0 ]] && shift
+case "$cmd" in
+  bilhar)
+    setup_sim
+    cd "$ROOT/sim"
+    exec uv run -q bilhar-sim view "$@"
+    ;;
+  gravar)
+    setup_sim
+    cd "$ROOT/sim"
+    exec uv run -q bilhar-sim record --out "$RECORDING" "$@"
+    ;;
+  sensor)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" run --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" run
+    ;;
+  perceive)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" perceive --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" perceive
+    ;;
+  episode)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" episode --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" episode
+    ;;
+  affordances)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" affordances --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" affordances
+    ;;
+  abwm)
+    setup_sim
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    export BILHAR_SIM="uv run -q bilhar-sim" BILHAR_SIM_DIR="$ROOT/sim"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" abwm --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" abwm
+    ;;
+  complete)
+    setup_sim
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    export BILHAR_SIM="uv run -q bilhar-sim" BILHAR_SIM_DIR="$ROOT/sim"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" complete --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" complete
+    ;;
+  causal)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" causal --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" causal
+    ;;
+  test)
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    cd "$ROOT/bilhar-cst"
+    exec ./gradlew "${GRADLE_FLAGS[@]}" test
+    ;;
+  setup)
+    setup_java
+    ensure_sim
+    log "ambiente pronto"
+    ;;
+  *)
+    usage
+    ;;
+esac
