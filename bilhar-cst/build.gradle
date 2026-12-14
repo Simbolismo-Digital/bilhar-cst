@@ -15,6 +15,15 @@ application {
 // Depuracao das affordances (F6): ./run affordances, ou ./gradlew affordances --args="--no-window"
 // Depuracao dos Causal Episodes (F7): ./run causal, ou ./gradlew causal --args="--no-window"
 // ABWM (F8): ./run abwm, ou ./gradlew abwm --args="--sim '...' --sim-dir ../sim [--no-window --novos N]"
+// Completo (todas as abas sobre a sessao do ABWM): ./run, ou ./gradlew complete --args="..." (os do abwm)
+tasks.register('complete', JavaExec) {
+    group = 'application'
+    description = 'Completo: a sessao do ABWM com as abas de todas as fases (CompleteDebug)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'br.unicamp.abwm.bilhar.CompleteDebug'
+    jvmArgs = ['-Xmx2g']
+}
+
 tasks.register('episode', JavaExec) {
     group = 'application'
     description = 'Uma rodada da gravacao com sensor, percepcao e Episode; mostra a Situation de cada frame'

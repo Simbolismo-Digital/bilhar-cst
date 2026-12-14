@@ -27,6 +27,10 @@
 #   ./run abwm [--seed N]
 #                F8: previsao x realidade; episodio 1 e a jogada padrao,
 #                cada "novo episodio" sorteia uma jogada, preve e compara
+#   ./run complete [--seed N]   (ou so ./run)
+#                a sessao do abwm com as abas de todas as fases: Sensor,
+#                Idea, Episode, Affordances, Causal Episodes (observados e
+#                previstos) e Resumo
 #   ./run test   testes do bilhar-cst
 #   ./run setup  so prepara o ambiente
 set -euo pipefail
@@ -38,6 +42,12 @@ CST_COMMIT="d1b727fa3b1830bd85add417956fcd091f53ebdd"
 CST_VERSION="1.6.1"
 RECORDING="$ROOT/bilhar-cst/src/test/resources/recordings/padrao"
 
+# O venv do simulador e por maquina: o worktree pode estar montado em mais de
+# uma (a do Rei e o container), e um unico sim/.venv no disco compartilhado
+# era recriado por cada "uv sync" de um lado, apagando o cache do numba do
+# outro, que mora dentro do pacote; dai cada "novo episodio" recompilava o
+# pooltool (10 a 20 s).
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$ROOT/sim/.venv-$(hostname -s | tr -c 'A-Za-z0-9._-\n' '_')}"
 export ASDF_DATA_DIR="${ASDF_DATA_DIR:-$HOME/.asdf}"
 export PATH="$ASDF_DATA_DIR/bin:$ASDF_DATA_DIR/shims:$PATH"
 M2_REPO="${M2_REPO:-$HOME/.m2/repository}"
@@ -50,7 +60,7 @@ log() { printf '[run] %s\n' "$*" >&2; }
 die() { log "erro: $*"; exit 1; }
 
 usage() {
-  sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -131,8 +141,9 @@ setup_sim() {
   ensure_sim
 }
 
-cmd="${1:-}"
-[[ -n "$cmd" ]] && shift
+# sem argumentos: a versao completa
+cmd="${1:-complete}"
+[[ $# -gt 0 ]] && shift
 case "$cmd" in
   bilhar)
     setup_sim
@@ -190,6 +201,17 @@ case "$cmd" in
       exec ./gradlew "${GRADLE_FLAGS[@]}" abwm --args="$*"
     fi
     exec ./gradlew "${GRADLE_FLAGS[@]}" abwm
+    ;;
+  complete)
+    setup_sim
+    setup_java
+    [[ -f "$RECORDING/meta.json" ]] || die "nao ha gravacao em $RECORDING; rode ./run gravar"
+    export BILHAR_SIM="uv run -q bilhar-sim" BILHAR_SIM_DIR="$ROOT/sim"
+    cd "$ROOT/bilhar-cst"
+    if [[ $# -gt 0 ]]; then
+      exec ./gradlew "${GRADLE_FLAGS[@]}" complete --args="$*"
+    fi
+    exec ./gradlew "${GRADLE_FLAGS[@]}" complete
     ;;
   causal)
     setup_java

@@ -82,6 +82,9 @@ public final class IdeaView extends JPanel {
         super(new BorderLayout());
         this.startExpanded = startExpanded;
         title = new JLabel(" nenhuma Idea selecionada");
+        // A legenda nao impoe largura minima: o JLabel ja a corta com "..." quando falta espaco, e o
+        // minimo do texto inteiro subia pelo JSplitPane do DebugRun ate esmagar a tabela de frames.
+        title.setMinimumSize(new Dimension(0, title.getPreferredSize().height));
         tree = new JTree(new DefaultTreeModel(new DefaultMutableTreeNode("(vazio)")));
         tree.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         tree.setRowHeight(0);

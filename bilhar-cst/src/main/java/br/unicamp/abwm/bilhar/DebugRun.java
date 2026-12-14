@@ -48,8 +48,9 @@ import javax.swing.table.AbstractTableModel;
  *
  * <p>Janela: o frame (com a sobreposicao que a subclasse quiser) em cima;
  * embaixo, uma tabela com rolagem, uma linha por frame, preenchida ao vivo,
- * ao lado das abas "Idea" ({@link IdeaView}), "Idea (texto)", a aba extra da
- * subclasse, se houver, e "Resumo".
+ * ao lado das abas "Idea" ({@link IdeaView}), "Idea (texto)", as abas extras
+ * da subclasse, se houver (uma {@link IdeaView} cada; as primeiras
+ * {@link #tabsBeforeIdea()} ficam a esquerda de "Idea"), e "Resumo".
  * Clicar numa linha mostra aquele frame; o botao "ao vivo" volta ao ultimo;
  * no fim, o botao "repetir a rodada" roda tudo de novo, numa Mind nova, na
  * mesma janela (as threads de Timer da Mind anterior ficam vivas, bug A, ate
@@ -107,10 +108,28 @@ abstract class DebugRun<R extends DebugRun.Row> {
         default String extra2Caption() {
             return "";
         }
+
+        /** Idea da aba extra {@code k} ({@link #extraTabs()}), ou nula; por padrao, as duas de {@link #extra()} e {@link #extra2()}. */
+        default Idea extra(int k) {
+            return k == 0 ? extra() : k == 1 ? extra2() : null;
+        }
+
+        /** Legenda da aba extra {@code k}. */
+        default String extraCaption(int k) {
+            return k == 0 ? extraCaption() : k == 1 ? extra2Caption() : "";
+        }
     }
 
-    /** Uma chegada, anotada pelo observador: o frame em CAMERA, o que estava na memoria observada e o timestamp dela. */
-    record Arrival(Idea frame, Idea payload, long timestamp) { }
+    /**
+     * Uma chegada, anotada pelo observador: o frame em CAMERA, o que estava na
+     * memoria observada, o timestamp dela e o que mais a subclasse pediu para
+     * capturar no mesmo instante ({@link #alsoCaptured()}).
+     */
+    record Arrival(Idea frame, Idea payload, long timestamp, List<Idea> others) {
+        Arrival(Idea frame, Idea payload, long timestamp) {
+            this(frame, payload, timestamp, List.of());
+        }
+    }
 
     /** Nome da pasta do resumo em {@code build/}. */
     abstract String name();
@@ -243,6 +262,42 @@ abstract class DebugRun<R extends DebugRun.Row> {
         return false;
     }
 
+    /** A aba extra {@code k} comeca expandida? Padrao: o que {@link #extraExpanded()} diz, para todas. */
+    boolean extraExpanded(int k) {
+        return extraExpanded();
+    }
+
+    /**
+     * Nomes das abas extras, na ordem; {@link Row#extra(int)} da a Idea de
+     * cada uma. Padrao: {@link #extraTab()} e {@link #extraTab2()}, as que
+     * houver.
+     */
+    List<String> extraTabs() {
+        List<String> out = new ArrayList<>();
+        if (extraTab() != null) {
+            out.add(extraTab());
+        }
+        if (extraTab2() != null) {
+            out.add(extraTab2());
+        }
+        return out;
+    }
+
+    /** Quantas das abas extras (as primeiras da lista) ficam a esquerda de "Idea"; padrao nenhuma. */
+    int tabsBeforeIdea() {
+        return 0;
+    }
+
+    /**
+     * Ideas de outras memorias a capturar na chegada, no mesmo instante e na
+     * mesma thread em que a memoria observada mudou (a do sensor, em
+     * publish/subscribe), para {@link Arrival#others()}. So leitura e, no
+     * maximo, copias pequenas: trabalho aqui atrasa o sensor. Padrao: nenhuma.
+     */
+    List<Idea> alsoCaptured() {
+        return List.of();
+    }
+
     abstract List<String> summary(List<R> rows, Recording rec, CameraSensorCodelet sensor, long elapsed);
 
     /** Tabela em texto: cabecalho e uma linha por frame. */
@@ -269,6 +324,8 @@ abstract class DebugRun<R extends DebugRun.Row> {
         Path dir = Path.of("src/test/resources/recordings/padrao");
         boolean noWindow = false;
         Path snapshots = null;
+        Path video = null;
+        List<String> tabSchedules = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             int used = parseArg(args, i);
             if (used > 0) {
@@ -279,6 +336,8 @@ abstract class DebugRun<R extends DebugRun.Row> {
                 case "--recording" -> dir = Path.of(args[++i]);
                 case "--no-window" -> noWindow = true;
                 case "--snapshot" -> snapshots = Path.of(args[++i]);
+                case "--video" -> video = Path.of(args[++i]);
+                case "--tabs" -> tabSchedules.add(args[++i]);
                 default -> {
                     System.err.println("argumento desconhecido: " + args[i]);
                     System.exit(2);
@@ -293,7 +352,8 @@ abstract class DebugRun<R extends DebugRun.Row> {
 
         boolean window = !noWindow && !GraphicsEnvironment.isHeadless();
         // sem tela, com --snapshot, a janela e montada sem JFrame so para ser gravada em PNG
-        Viewer viewer = window || snapshots != null ? new Viewer(rec.width(), rec.height(), header, window, roundTitle(1, rec), rec) : null;
+        Viewer viewer = window || snapshots != null || video != null
+            ? new Viewer(rec.width(), rec.height(), header, window, roundTitle(1, rec), rec) : null;
         if (!window) {
             System.out.println("sem janela (" + (noWindow ? "--no-window" : "ambiente sem tela") + "): so console");
         }
@@ -308,6 +368,10 @@ abstract class DebugRun<R extends DebugRun.Row> {
             round(rec, header, viewer);
             if (snapshots != null) {
                 viewer.snapshot(snapshots.resolve(String.format("%s-rodada-%02d.png", name(), round)));
+            }
+            if (video != null) {
+                String schedule = tabSchedules.isEmpty() ? "" : tabSchedules.get(Math.min(round, tabSchedules.size()) - 1);
+                viewer.exportFrames(video.resolve(String.format("rodada-%02d", round)), schedule);
             }
             if (!window) {
                 if (round < headlessRounds()) {
@@ -400,7 +464,7 @@ abstract class DebugRun<R extends DebugRun.Row> {
 
             @Override
             public void proc() {
-                arrivals.add(new Arrival((Idea) camera.getI(), (Idea) in.getI(), in.getTimestamp()));
+                arrivals.add(new Arrival((Idea) camera.getI(), (Idea) in.getI(), in.getTimestamp(), alsoCaptured()));
             }
         };
         Thread analysis = new Thread(() -> {
@@ -477,8 +541,8 @@ abstract class DebugRun<R extends DebugRun.Row> {
         private final JPanel canvas;
         private final BufferedImage image;
         private final IdeaView ideaView = new IdeaView();
-        private final IdeaView extraView = extraTab() == null ? null : new IdeaView(extraExpanded());
-        private final IdeaView extraView2 = extraTab2() == null ? null : new IdeaView(extraExpanded());
+        /** Uma IdeaView por aba extra, na ordem de {@link #extraTabs()}. */
+        private final IdeaView[] extraViews;
         private final JTextArea ideaText;
         private final JTextArea summaryText;
         private final JTabbedPane tabs;
@@ -500,6 +564,11 @@ abstract class DebugRun<R extends DebugRun.Row> {
 
         Viewer(int width, int height, String header, boolean withFrame, String firstTitle, Recording firstRec) {
             rounds.add(new Round(firstTitle, model.rows, firstRec));
+            List<String> extraNames = extraTabs();
+            extraViews = new IdeaView[extraNames.size()];
+            for (int k = 0; k < extraViews.length; k++) {
+                extraViews[k] = new IdeaView(extraExpanded(k));
+            }
             image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
             canvas = new JPanel() {
                 @Override
@@ -522,10 +591,7 @@ abstract class DebugRun<R extends DebugRun.Row> {
                     }
                 }
             });
-            for (IdeaView v : new IdeaView[] {extraView, extraView2}) {
-                if (v == null) {
-                    continue;
-                }
+            for (IdeaView v : extraViews) {
                 // clicar num no de uma aba extra pode levar a um frame; a aba fica como esta
                 v.onSelect(path -> {
                     Integer frameIndex = frameOfExtraSelection(path);
@@ -556,14 +622,15 @@ abstract class DebugRun<R extends DebugRun.Row> {
             summaryText.setEditable(false);
             summaryText.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
             summaryText.setText(header + "\n(rodando...)");
-            tabs = new JTabbedPane();
+            tabs = singleRowTabs();
+            int before = Math.min(tabsBeforeIdea(), extraViews.length);
+            for (int k = 0; k < before; k++) {
+                tabs.addTab(extraNames.get(k), extraViews[k]);
+            }
             tabs.addTab("Idea", ideaView);
             tabs.addTab("Idea (texto)", new JScrollPane(ideaText));
-            if (extraView != null) {
-                tabs.addTab(extraTab(), extraView);
-            }
-            if (extraView2 != null) {
-                tabs.addTab(extraTab2(), extraView2);
+            for (int k = before; k < extraViews.length; k++) {
+                tabs.addTab(extraNames.get(k), extraViews[k]);
             }
             tabs.addTab("Resumo", new JScrollPane(summaryText));
 
@@ -700,6 +767,65 @@ abstract class DebugRun<R extends DebugRun.Row> {
             }
         }
 
+        /**
+         * Grava a janela, frame a frame, em PNG de 1920 x 1080 (sem tela), para
+         * montar um video: para cada linha da tabela, seleciona a linha (o frame,
+         * a sobreposicao e as abas acompanham) e a aba que o cronograma manda.
+         * Cronograma: "Sensor:0,Idea:25,Causal_Episodes:60,Resumo:-6" (aba a partir do
+         * frame; negativo conta do fim; sublinhado vale espaco).
+         */
+        void exportFrames(Path dir, String schedule) {
+            try {
+                Files.createDirectories(dir);
+                SwingUtilities.invokeAndWait(() -> {
+                    // frame negativo conta do fim ("Resumo:-6": os seis ultimos frames)
+                    java.util.TreeMap<Integer, String> plan = new java.util.TreeMap<>();
+                    for (String item : schedule.split(",")) {
+                        int colon = item.lastIndexOf(':');
+                        if (colon > 0) {
+                            int k = Integer.parseInt(item.substring(colon + 1).trim());
+                            // sublinhado vale espaco: o ./run passa os argumentos ao gradle separados por espaco
+                            plan.put(k < 0 ? model.getRowCount() + k : k, item.substring(0, colon).trim().replace('_', ' '));
+                        }
+                    }
+                    content.setSize(1920, 1080);
+                    layoutAll(content);
+                    layoutAll(content);
+                    BufferedImage img = new BufferedImage(1920, 1080, BufferedImage.TYPE_INT_RGB);
+                    for (int k = 0; k < model.getRowCount(); k++) {
+                        table.setRowSelectionInterval(k, k);
+                        table.scrollRectToVisible(table.getCellRect(k, 0, true));
+                        var at = plan.floorEntry(model.get(k).index());
+                        if (at != null) {
+                            int exact = tabs.indexOfTab(at.getValue());
+                            for (int t = 0; t < tabs.getTabCount() && exact < 0; t++) {
+                                // "Resumo" vale para "Resumo (fim)"
+                                if (tabs.getTitleAt(t).startsWith(at.getValue())) {
+                                    exact = t;
+                                }
+                            }
+                            if (exact >= 0) {
+                                tabs.setSelectedIndex(exact);
+                            }
+                        }
+                        layoutAll(content);
+                        Graphics2D g = img.createGraphics();
+                        content.printAll(g);
+                        g.dispose();
+                        try {
+                            javax.imageio.ImageIO.write(img, "png", dir.resolve(String.format("frame-%04d.png", k)).toFile());
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        }
+                    }
+                    table.clearSelection();
+                });
+                System.out.println("frames da janela gravados em " + dir.toAbsolutePath());
+            } catch (Exception e) {
+                System.err.println("nao consegui gravar os frames da janela: " + e.getMessage());
+            }
+        }
+
         private void layoutAll(java.awt.Container c) {
             c.doLayout();
             for (java.awt.Component k : c.getComponents()) {
@@ -747,18 +873,12 @@ abstract class DebugRun<R extends DebugRun.Row> {
         }
 
         private void showExtra(R row) {
-            if (extraView != null) {
-                if (row.extra() != null) {
-                    extraView.show(row.extra(), row.extraCaption());
+            for (int k = 0; k < extraViews.length; k++) {
+                Idea idea = row.extra(k);
+                if (idea != null) {
+                    extraViews[k].show(idea, row.extraCaption(k));
                 } else {
-                    extraView.clear(row.extraCaption());
-                }
-            }
-            if (extraView2 != null) {
-                if (row.extra2() != null) {
-                    extraView2.show(row.extra2(), row.extra2Caption());
-                } else {
-                    extraView2.clear(row.extra2Caption());
+                    extraViews[k].clear(row.extraCaption(k));
                 }
             }
         }
@@ -818,17 +938,41 @@ abstract class DebugRun<R extends DebugRun.Row> {
                     summaryText.setText(header + "\n(rodando...)");
                     tabs.setTitleAt(tabs.getTabCount() - 1, "Resumo");
                     status.setText(" ");
-                    if (extraView != null) {
-                        extraView.clear("");
-                    }
-                    if (extraView2 != null) {
-                        extraView2.clear("");
+                    for (IdeaView v : extraViews) {
+                        v.clear("");
                     }
                 });
             } catch (java.lang.reflect.InvocationTargetException e) {
                 throw new IllegalStateException(e.getCause());
             }
         }
+    }
+
+    /** Folga por aba, alem do texto do titulo (bordas e margens do Metal), e da faixa inteira, em pixels. */
+    static final int TAB_PADDING = 36;
+    static final int TAB_STRIP_INSETS = 16;
+
+    /**
+     * Abas que cabem numa linha so: a largura preferida e a maior entre a do
+     * conteudo e a da faixa de titulos (estimada pela fonte, com folga para o
+     * "Resumo" virar "Resumo (fim)"). Com oito abas elas quebravam em duas
+     * linhas, e o Swing poe embaixo a linha da aba selecionada: "Sensor"
+     * trocava de linha a cada clique. Com ate cinco abas nada muda, porque a
+     * faixa e mais estreita que a {@link IdeaView}.
+     */
+    static JTabbedPane singleRowTabs() {
+        return new JTabbedPane() {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension d = super.getPreferredSize();
+                java.awt.FontMetrics fm = getFontMetrics(getFont());
+                int strip = TAB_STRIP_INSETS + fm.stringWidth(" (fim)");
+                for (int i = 0; i < getTabCount(); i++) {
+                    strip += fm.stringWidth(getTitleAt(i)) + TAB_PADDING;
+                }
+                return new Dimension(Math.max(d.width, strip), d.height);
+            }
+        };
     }
 
     /** Uma rodada guardada: o nome, as linhas e o resumo (nulo enquanto roda). */

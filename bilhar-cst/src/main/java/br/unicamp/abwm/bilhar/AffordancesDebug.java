@@ -220,6 +220,12 @@ public final class AffordancesDebug extends DebugRun<AffordancesDebug.FrameStat>
         latest.firstIndex = first;
         latest.sources = sources;
 
+        return new FrameStat(seq, index, Episode.time(situation), a.timestamp(), a.frame(), situation,
+            situation.toStringFull(true), affordances, active(affordances, index), latest);
+    }
+
+    /** As affordances que agiram, lidas da Idea publicada em AFFORDANCES no frame {@code index}: "A.Move", "B.Collide <- A". */
+    static List<String> active(Idea affordances, int index) {
         List<String> active = new ArrayList<>();
         for (Idea owner : AffordanceHabit.owners(affordances)) {
             String who = SHORT.get((String) ((Idea) owner.getValue()).get(Perception.COLOR).getValue());
@@ -234,8 +240,7 @@ public final class AffordancesDebug extends DebugRun<AffordancesDebug.FrameStat>
                 }
             }
         }
-        return new FrameStat(seq, index, Episode.time(situation), a.timestamp(), a.frame(), situation,
-            situation.toStringFull(true), affordances, active, latest);
+        return active;
     }
 
     @Override

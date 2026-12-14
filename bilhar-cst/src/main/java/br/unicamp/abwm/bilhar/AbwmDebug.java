@@ -74,7 +74,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * acumulam em {@code episodios.txt}, ao lado da pasta dos episodios
  * ({@code build/abwm/episodios.txt} por padrao).
  */
-public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
+public class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
 
     static final String[] COLUMNS = {
         "#", "index", "t (s)", "previsto em curso", "observado em curso", "erro A (px)", "erro B (px)"
@@ -339,7 +339,7 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
         return a + " -> " + p + "." + (ce.get("Move") != null ? "Move" : "Collide");
     }
 
-    private Path episodesDir = Path.of("build/abwm/episodios");
+    private Path episodesDir;
     private List<String> simCommand = Arrays.asList(
         System.getenv().getOrDefault("BILHAR_SIM", "uv run -q bilhar-sim").trim().split("\\s+"));
     private Path simDir = Path.of(System.getenv().getOrDefault("BILHAR_SIM_DIR", "../sim"));
@@ -349,10 +349,23 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
     private volatile Model learned;
     /** Velocidade da jogada padrao: a forca 1 das intervencoes. */
     private volatile double learnedSpeed;
-    /** O que cada episodio observado deu para estimar (o modelo e a media; a fracao mantida, uma reta no efeito). */
+    /** O que cada episodio observado deu para estimar (o modelo e a media; o giro do taco, uma constante por efeito). */
     private final Experience experience = new Experience();
     private volatile Ep current;
     private final List<Ep> episodes = new CopyOnWriteArrayList<>();
+
+    public AbwmDebug() {
+        this(Path.of("build/abwm/episodios"));
+    }
+
+    /** Com outra pasta para as gravacoes dos episodios (o {@code episodios.txt} fica ao lado dela). */
+    AbwmDebug(Path episodesDir) {
+        this.episodesDir = episodesDir;
+    }
+
+    Path episodesDir() {
+        return episodesDir;
+    }
 
     public static void main(String[] args) throws Exception {
         AbwmDebug d = new AbwmDebug();
@@ -458,7 +471,7 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
             Idea entities = Perception.perceive(CameraSensorCodelet.frameIdea(rec, 0), null);
             Idea episode = Episode.create();
             Episode.append(episode, entities);
-            // o modelo da experiencia, com a fracao mantida no choque lida no efeito desta jogada
+            // o modelo da experiencia, com o giro do taco lido no efeito desta jogada
             ep.modelUsed = experience.modelFor(ep.shot.spin());
             ep.experienceUsed = experience.size();
             ep.prediction = Prediction.of(Episode.initial(episode), ep.modelUsed, ep.shot.intervention(learnedSpeed), rec.fps(), 10.0);
@@ -477,8 +490,18 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
         MemoryObject entities = (MemoryObject) perception.getOutput(PerceptionHabit.MEMORY, 0);
         HabitExecutionerCodelet episode = EpisodeHabit.install(mind, entities);
         current.episodeMemory = (MemoryObject) episode.getOutput(EpisodeHabit.MEMORY, 0);
+        onEpisode(mind, current.episodeMemory);
         HabitExecutionerCodelet causal = CausalHabit.install(mind, current.episodeMemory);
         return (MemoryObject) causal.getOutput(CausalHabit.MEMORY, 0);
+    }
+
+    /**
+     * Para uma subclasse ligar mais codelets em EPISODE, antes do dos Causal
+     * Episodes (o CST avisa os assinantes de uma memoria na ordem em que se
+     * inscreveram, entao o que entra aqui ja publicou quando CAUSAL muda);
+     * padrao: nada.
+     */
+    void onEpisode(Mind mind, MemoryObject episodeMemory) {
     }
 
     @Override
@@ -645,7 +668,7 @@ public final class AbwmDebug extends DebugRun<AbwmDebug.FrameStat> {
         }
     }
 
-    private static void clean(Path dir) throws IOException {
+    static void clean(Path dir) throws IOException {
         if (Files.exists(dir)) {
             try (var walk = Files.walk(dir)) {
                 for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
